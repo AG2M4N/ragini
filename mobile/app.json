@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Ragini Diagnostic",
+    "slug": "ragini-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "scheme": "ragini",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "in.ragini.mobile"
+    },
+    "plugins": [
+      "expo-secure-store"
+    ],
+    "extra": {
+      "apiBaseUrl": "http://192.168.0.150:8000",
+      "followMetroHost": true,
+      "variant": "lan",
+      "eas": {
+        "projectId": "21d6809f-5942-4f93-9142-179e65abedaa"
+      }
+    },
+    "owner": "agm4n"
+  }
+}

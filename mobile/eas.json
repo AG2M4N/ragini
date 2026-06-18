@@ -1,0 +1,25 @@
+{
+  "cli": {
+    "version": ">= 5.0.0"
+  },
+  "build": {
+    "lan": {
+      "android": { "buildType": "apk" },
+      "env": {
+        "RAGINI_VARIANT": "lan",
+        "RAGINI_API_BASE_URL": "http://192.168.1.64:8000"
+      }
+    },
+    "tailscale": {
+      "android": { "buildType": "apk" },
+      "env": {
+        "RAGINI_VARIANT": "tailscale",
+        "RAGINI_API_BASE_URL": "http://desktop-9l5ggup.taila94618.ts.net:8000"
+      }
+    },
+    "preview": {
+      "extends": "lan",
+      "distribution": "internal"
+    }
+  }
+}

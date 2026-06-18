@@ -1,0 +1,556 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================
+   Ragini Diagnostic — warm dark "ledger" base
+   ============================================================ */
+
+html, body, #root { height: 100%; }
+body {
+  font-family: theme("fontFamily.sans");
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(230, 166, 72, 0.04), transparent 60%),
+    radial-gradient(ellipse 60% 40% at 100% 100%, rgba(126, 167, 200, 0.02), transparent 70%);
+}
+
+::selection { background: rgba(230, 166, 72, 0.18); color: theme("colors.paper"); }
+
+/* Keep the text caret light on the dark fields (it was defaulting to black). */
+input, textarea, select { caret-color: theme("colors.paper"); }
+
+/* tabular numbers globally for financial figures */
+.tnum, table, .num { font-variant-numeric: tabular-nums; }
+.serif    { font-family: theme("fontFamily.serif"); font-weight: 400; letter-spacing: -0.01em; }
+.mono     { font-family: theme("fontFamily.mono");  letter-spacing: -0.01em; }
+.uppercase-label {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 11px;
+  color: theme("colors.paper-mute");
+  white-space: nowrap;
+}
+
+/* ─── Hairline tokens (consistent borders) ──────────────────── */
+.border-line   { border-color: rgba(245, 238, 220, 0.07); }
+.border-line-2 { border-color: rgba(245, 238, 220, 0.12); }
+.bg-line       { background: rgba(245, 238, 220, 0.07); }
+
+/* dotted divider used between sections */
+.dot-rule {
+  height: 1px;
+  background-image: radial-gradient(circle, theme("colors.paper-mute") 1px, transparent 1px);
+  background-size: 4px 1px;
+  opacity: 0.4;
+}
+
+/* ============================================================
+   COMPONENT LAYER — primitives shared across the app
+   ============================================================ */
+@layer components {
+
+  /* ── Card ─────────────────────────────────────────────── */
+  .card {
+    @apply bg-card rounded-lg p-[18px];
+    border: 1px solid rgba(245, 238, 220, 0.07);
+  }
+  .card-flush { @apply bg-card rounded-lg overflow-hidden; border: 1px solid rgba(245, 238, 220, 0.07); }
+  .card-h {
+    @apply flex items-center justify-between gap-3;
+    padding: 14px 18px;
+    border-bottom: 1px solid rgba(245, 238, 220, 0.07);
+  }
+  .card-h h3 {
+    @apply m-0 text-[13px] font-medium text-paper-dim;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .card-b { padding: 16px 18px; }
+
+  /* ── Button ───────────────────────────────────────────── */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-sm
+            font-medium text-[13px] transition-colors whitespace-nowrap
+            bg-cardalt text-paper;
+    border: 1px solid rgba(245, 238, 220, 0.12);
+    cursor: pointer;
+  }
+  .btn:hover    { @apply bg-ink3; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .btn-primary {
+    @apply btn;
+    background: theme("colors.accent");
+    color: #1a1305;
+    border-color: transparent;
+    box-shadow: 0 1px 0 rgba(255,255,255,0.18) inset, 0 2px 0 rgba(0,0,0,0.15);
+  }
+  .btn-primary:hover { background: theme("colors.accent-2"); }
+
+  .btn-ghost {
+    @apply btn bg-transparent;
+  }
+  .btn-ghost:hover { @apply bg-cardalt; }
+
+  .btn-danger {
+    @apply btn text-danger;
+    background: rgba(216, 101, 74, 0.14);
+    border-color: transparent;
+  }
+  .btn-danger:hover { background: rgba(216, 101, 74, 0.22); }
+
+  .btn-sm { height: 28px; padding: 0 10px; font-size: 12px; border-radius: 5px; }
+  .btn-lg { height: 42px; padding: 0 18px; font-size: 14px; }
+
+  /* Inline icon inside a button — without this the bare <svg> balloons to its
+     default intrinsic size and overflows the button. */
+  .i { width: 16px; height: 16px; flex-shrink: 0; }
+
+  /* ── Input ────────────────────────────────────────────── */
+  .input {
+    @apply w-full h-9 px-3 rounded-sm bg-cardalt text-paper text-[13px]
+            placeholder-paper-mute focus:outline-none;
+    border: 1px solid rgba(245, 238, 220, 0.12);
+    transition: border-color 0.12s, box-shadow 0.12s;
+  }
+  .input:focus {
+    border-color: theme("colors.accent-dim");
+    box-shadow: 0 0 0 3px rgba(230, 166, 72, 0.32);
+  }
+  .input-lg { @apply input h-[42px] text-[14px]; }
+
+  /* Native date picker — render the control + popup in dark mode so the
+     calendar icon is visible against the dark field. */
+  input[type="date"].input { color-scheme: dark; }
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.6;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+
+  /* ── Password show/hide eye toggle ─────────────────────── */
+  .pw-toggle {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    padding: 4px;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    color: theme("colors.paper-mute");
+    transition: color 0.12s;
+  }
+  .pw-toggle:hover { color: theme("colors.paper"); }
+
+  /* ── Field (label + input + hint) ──────────────────────── */
+  .field { @apply flex flex-col gap-1.5; }
+  .field-label {
+    @apply text-[11.5px] text-paper-mute uppercase font-medium;
+    letter-spacing: 0.02em;
+  }
+
+  /* ── Badge ────────────────────────────────────────────── */
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11.5px; font-weight: 500;
+    background: theme("colors.cardalt");
+    color: theme("colors.paper-2");
+    border: 1px solid rgba(245, 238, 220, 0.12);
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.85; }
+  .badge-good   { color: theme("colors.success"); background: rgba(134, 184, 156, 0.13); border-color: transparent; }
+  .badge-bad    { color: theme("colors.danger");  background: rgba(216, 101, 74, 0.14);  border-color: transparent; }
+  .badge-warn   { color: theme("colors.warning"); background: rgba(214, 168, 81, 0.13);  border-color: transparent; }
+  .badge-info   { color: theme("colors.info");    background: rgba(126, 167, 200, 0.13); border-color: transparent; }
+  .badge-accent { color: theme("colors.accent");  background: rgba(230, 166, 72, 0.13);  border-color: transparent; }
+  .badge-ghost  { background: transparent; }
+
+  /* ── Switch ───────────────────────────────────────────── */
+  .switch {
+    @apply relative cursor-pointer flex-shrink-0;
+    width: 36px; height: 20px; border-radius: 999px;
+    background: theme("colors.ink3");
+    border: 1px solid rgba(245, 238, 220, 0.12);
+    transition: background 0.18s;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: theme("colors.paper-2");
+    transition: transform 0.18s, background 0.18s;
+  }
+  .switch-on { background: theme("colors.accent") !important; border-color: transparent; }
+  .switch-on::after { transform: translateX(16px); background: #1a1305; }
+
+  /* ── Hero stat (serif) ─────────────────────────────────── */
+  .hero-stat {
+    font-family: theme("fontFamily.serif");
+    font-size: 56px;
+    font-weight: 400;
+    letter-spacing: -0.025em;
+    line-height: 1;
+    color: theme("colors.paper");
+  }
+  .hero-stat .rupee { color: theme("colors.paper-mute"); font-size: 0.55em; vertical-align: 0.18em; margin-right: 4px; }
+  .hero-stat .frac  { color: theme("colors.paper-mute"); font-size: 0.5em; vertical-align: 0.2em; }
+  .hero-label {
+    font-size: 11px; color: theme("colors.paper-mute");
+    letter-spacing: 0.1em; text-transform: uppercase;
+  }
+
+  /* ── KPI tile (compact metric card) ─────────────────────── */
+  .kpi {
+    @apply rounded-md p-4 bg-card;
+    border: 1px solid rgba(245, 238, 220, 0.07);
+  }
+  .kpi .k {
+    @apply text-paper-mute uppercase;
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+  }
+  .kpi .v {
+    @apply mt-1.5;
+    font-family: theme("fontFamily.serif");
+    font-size: 26px;
+    letter-spacing: -0.015em;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  /* ── Action card (clickable row with big serif count) ──── */
+  .actioncard {
+    @apply flex items-center gap-3.5 rounded-md bg-card cursor-pointer;
+    padding: 14px 16px;
+    border: 1px solid rgba(245, 238, 220, 0.07);
+    transition: background 0.12s, border-color 0.12s, transform 0.06s;
+  }
+  .actioncard:hover { @apply bg-cardalt; border-color: rgba(245, 238, 220, 0.12); }
+  .actioncard:active { transform: translateY(1px); }
+  .actioncard .ac-count {
+    font-family: theme("fontFamily.serif");
+    font-size: 30px; line-height: 1; font-weight: 400;
+    min-width: 48px;
+    letter-spacing: -0.02em;
+  }
+  .actioncard.alert .ac-count { color: theme("colors.accent"); }
+  .actioncard .ac-title { font-size: 13.5px; }
+  .actioncard .ac-sub { font-size: 11.5px; color: theme("colors.paper-mute"); margin-top: 2px; }
+  .actioncard .ac-arrow { margin-left: auto; color: theme("colors.paper-mute"); transition: transform 0.12s, color 0.12s; }
+  .actioncard:hover .ac-arrow { color: theme("colors.paper"); transform: translateX(2px); }
+
+  /* ── Segmented control (tabs) ──────────────────────────── */
+  .segment {
+    display: inline-flex; gap: 2px; padding: 3px;
+    background: theme("colors.cardalt");
+    border: 1px solid rgba(245, 238, 220, 0.07);
+    border-radius: 6px;
+  }
+  .segment button {
+    background: transparent; border: none;
+    color: theme("colors.paper-dim");
+    padding: 5px 12px;
+    font-size: 12.5px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-weight: 500;
+    font-family: inherit;
+  }
+  .segment button:hover { color: theme("colors.paper"); }
+  .segment button.on {
+    background: theme("colors.bg"); color: theme("colors.paper");
+    box-shadow: 0 1px 0 rgba(255,255,255,0.04) inset;
+  }
+  .segment button .count { color: theme("colors.paper-mute"); margin-left: 6px; font-size: 11px; }
+  .segment button.on .count { color: theme("colors.accent"); }
+
+  /* ── Chip (filter pill) ────────────────────────────────── */
+  .chip {
+    @apply inline-flex items-center cursor-pointer;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: theme("colors.cardalt");
+    border: 1px solid rgba(245, 238, 220, 0.12);
+    color: theme("colors.paper-2");
+    font-size: 12px;
+    gap: 6px;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .chip:hover { @apply bg-ink3; }
+  .chip-on {
+    background: rgba(230, 166, 72, 0.13);
+    color: theme("colors.accent-2");
+    border-color: transparent;
+  }
+  .chip-on:hover { background: rgba(230, 166, 72, 0.22); }
+
+  /* ── Day chip (two-line date quick-pick) ───────────────── */
+  .daychip {
+    @apply inline-flex flex-col items-center justify-center cursor-pointer shrink-0;
+    min-width: 58px;
+    padding: 5px 11px;
+    border-radius: 9px;
+    background: theme("colors.cardalt");
+    border: 1px solid rgba(245, 238, 220, 0.12);
+    color: theme("colors.paper-2");
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .daychip:hover { @apply bg-ink3; }
+  .daychip .dc-label { font-size: 12.5px; font-weight: 500; line-height: 1.25; }
+  .daychip .dc-sub {
+    font-size: 10.5px; margin-top: 1px;
+    color: theme("colors.paper-mute");
+    font-variant-numeric: tabular-nums;
+  }
+  .daychip-on {
+    background: rgba(230, 166, 72, 0.13);
+    border-color: transparent;
+    color: theme("colors.accent-2");
+  }
+  .daychip-on .dc-sub { color: theme("colors.accent-2"); opacity: 0.85; }
+  .daychip-on:hover { background: rgba(230, 166, 72, 0.22); }
+
+  /* horizontal scroller with no visible scrollbar (filter day row) */
+  .hscroll { -ms-overflow-style: none; scrollbar-width: none; }
+  .hscroll::-webkit-scrollbar { display: none; }
+
+  /* ── Avatar (initials) ─────────────────────────────────── */
+  .avatar {
+    @apply grid place-items-center rounded-full flex-shrink-0;
+    width: 30px; height: 30px;
+    background: theme("colors.ink3");
+    color: theme("colors.paper-2");
+    font-size: 11px; font-weight: 500;
+    border: 1px solid rgba(245, 238, 220, 0.12);
+  }
+  .avatar-lg { width: 44px; height: 44px; font-size: 14px; }
+
+  /* ── Status dots ───────────────────────────────────────── */
+  .sdot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .sdot-on  { background: theme("colors.success"); box-shadow: 0 0 0 3px rgba(134, 184, 156, 0.13); }
+  .sdot-off { background: theme("colors.paper-mute"); }
+  .sdot-rev { background: theme("colors.danger"); }
+
+  /* ── Version-history timeline ─────────────────────────── */
+  .tline { position: relative; padding-left: 22px; }
+  .tline::before {
+    content: ""; position: absolute; left: 7px; top: 6px; bottom: 6px; width: 1px;
+    background: rgba(245, 238, 220, 0.12);
+  }
+  .tline-item { position: relative; padding-bottom: 14px; }
+  .tline-item:last-child { padding-bottom: 0; }
+  .tline-item::before {
+    content: ""; position: absolute; left: -21px; top: 5px;
+    width: 9px; height: 9px; border-radius: 50%;
+    background: theme("colors.bg");
+    border: 2px solid theme("colors.accent");
+  }
+  .tline-item .when { font-size: 11px; color: theme("colors.paper-mute"); }
+  .tline-item .what { font-size: 13px; color: theme("colors.paper-2"); }
+
+  /* ── Key/value rows (financial summary) ───────────────── */
+  .kv { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0;
+         font-size: 13px; align-items: baseline; }
+  .kv .k { color: theme("colors.paper-mute"); white-space: nowrap; }
+  .kv .v { color: theme("colors.paper"); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .kv-total {
+    padding-top: 12px; margin-top: 6px;
+    border-top: 1px solid rgba(245, 238, 220, 0.07);
+    font-size: 14px;
+  }
+  .kv-total .v { font-family: theme("fontFamily.serif"); font-size: 18px; }
+
+  /* ── Callouts ──────────────────────────────────────────── */
+  .callout {
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 12.5px;
+    display: flex; gap: 10px;
+    border: 1px solid;
+  }
+  .callout-warn { background: rgba(214, 168, 81, 0.13); border-color: rgba(214, 168, 81, 0.25); color: #e6c884; }
+  .callout-bad  { background: rgba(216, 101, 74, 0.14); border-color: rgba(216, 101, 74, 0.25); color: #ea8b73; }
+  .callout-info { background: rgba(126, 167, 200, 0.13); border-color: rgba(126, 167, 200, 0.25); color: #a9c6dc; }
+  .callout-good { background: rgba(134, 184, 156, 0.13); border-color: rgba(134, 184, 156, 0.28); color: #9ccbb1; }
+
+  /* ── Table ─────────────────────────────────────────────── */
+  .tbl { @apply w-full text-[13px]; border-collapse: collapse; }
+  .tbl thead th {
+    @apply bg-cardalt text-left font-medium text-paper-mute uppercase;
+    font-size: 11.5px; letter-spacing: 0.03em;
+    padding: 10px 14px;
+    border-bottom: 1px solid rgba(245, 238, 220, 0.07);
+    white-space: nowrap;
+  }
+  .tbl tbody td {
+    padding: 12px 14px;
+    border-bottom: 1px solid rgba(245, 238, 220, 0.07);
+    vertical-align: middle;
+  }
+  .tbl tbody tr { transition: background 0.1s; cursor: pointer; }
+  .tbl tbody tr:hover { background: theme("colors.cardalt"); }
+  .tbl tbody tr:last-child td { border-bottom: none; }
+
+  /* ── Code block (one-time secret display) ──────────────── */
+  .codeblock {
+    background: #07060a;
+    border: 1px solid rgba(245, 238, 220, 0.12);
+    border-radius: 6px;
+    padding: 12px 14px;
+    font-family: theme("fontFamily.mono");
+    font-size: 12.5px;
+    color: theme("colors.accent-2");
+    word-break: break-all;
+    display: flex; gap: 12px; align-items: center;
+  }
+
+  /* ── Kbd ───────────────────────────────────────────────── */
+  .kbd {
+    font-family: theme("fontFamily.mono"); font-size: 11px;
+    padding: 1px 5px; border-radius: 4px;
+    background: theme("colors.ink3");
+    border: 1px solid rgba(245, 238, 220, 0.12);
+    color: theme("colors.paper-2");
+  }
+
+  /* ── Link ──────────────────────────────────────────────── */
+  .lnk { color: theme("colors.accent-2"); cursor: pointer; white-space: nowrap; }
+  .lnk:hover { color: theme("colors.accent"); }
+}
+
+/* ============================================================
+   Page header (sticky)
+   ============================================================ */
+.pagehead {
+  padding: 22px 32px 14px;
+  border-bottom: 1px solid rgba(245, 238, 220, 0.07);
+  display: flex; justify-content: space-between; align-items: flex-end; gap: 16px;
+  background: theme("colors.bg");
+  position: sticky; top: 0; z-index: 5;
+}
+.pagehead h1 {
+  margin: 0;
+  font-family: theme("fontFamily.serif");
+  font-size: 26px; font-weight: 400; letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+.pagehead .crumb {
+  font-size: 12px; color: theme("colors.paper-mute");
+  letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 4px;
+  white-space: nowrap;
+}
+
+/* icon button (mobile top-bar hamburger / drawer close) */
+.nav-icon-btn {
+  display: grid; place-items: center;
+  width: 36px; height: 36px;
+  border-radius: 8px;
+  color: theme("colors.paper-2");
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+.nav-icon-btn:hover { background: theme("colors.cardalt"); color: theme("colors.paper"); }
+.nav-icon-btn:active { background: theme("colors.ink3"); }
+
+/* nav items in sidebar */
+.nav-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: theme("colors.paper-2");
+  font-size: 13px;
+  position: relative;
+  transition: background 0.1s, color 0.1s;
+  white-space: nowrap;
+  cursor: pointer;
+  width: 100%;
+  background: transparent;
+  border: none;
+  font-family: inherit;
+}
+.nav-item:hover {
+  background: theme("colors.cardalt");
+  color: theme("colors.paper");
+}
+.nav-item--active {
+  background: theme("colors.cardalt");
+  color: theme("colors.paper");
+}
+.nav-item--active::before {
+  content: ""; position: absolute; left: -14px; top: 8px; bottom: 8px;
+  width: 2px; border-radius: 0 2px 2px 0;
+  background: theme("colors.accent");
+}
+.nav-item svg { opacity: 0.7; flex-shrink: 0; }
+.nav-item--active svg { opacity: 1; color: theme("colors.accent"); }
+
+/* Count badge inside nav item */
+.nav-count {
+  margin-left: auto;
+  font-size: 11px;
+  color: theme("colors.paper-mute");
+  font-variant-numeric: tabular-nums;
+}
+.nav-item--alert .nav-count { color: theme("colors.accent"); font-weight: 600; }
+
+/* sparkline path styling */
+.spark path.area { fill: rgba(230, 166, 72, 0.13); }
+.spark path.line { fill: none; stroke: theme("colors.accent"); stroke-width: 1.5; }
+
+/* warmrule (the dashed saffron line used on Login) */
+.warmrule {
+  height: 6px;
+  background: repeating-linear-gradient(90deg, theme("colors.accent") 0 24px, transparent 24px 28px);
+  opacity: 0.35;
+  border-radius: 999px;
+  width: 60px;
+}
+
+/* ============================================================
+   Page content wrapper + mobile responsiveness
+   ============================================================ */
+/* Shared content wrapper — generous on desktop, tight on phones. */
+.page {
+  max-width: 1280px;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 24px 16px 48px;
+}
+@media (min-width: 640px) {
+  .page { padding: 24px 32px 48px; }
+}
+
+/* Phone tweaks: trim the big paddings + display type so nothing overflows. */
+@media (max-width: 640px) {
+  .pagehead { padding: 14px 16px 12px; }
+  .pagehead h1 { font-size: 21px; white-space: normal; }
+  .pagehead .crumb { white-space: normal; }
+
+  .hero-stat { font-size: 40px; }
+  .card { padding: 14px; }
+  .card-h { padding: 12px 14px; }
+  .card-b { padding: 14px; }
+
+  /* Let normally-nowrap labels wrap rather than force horizontal scroll. */
+  .uppercase-label { white-space: normal; }
+
+  /* Comfortable tap targets for primary controls on touch screens. */
+  .btn { height: 40px; }
+  .btn-sm { height: 32px; }
+  .input { height: 40px; }
+}

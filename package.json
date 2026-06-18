@@ -1,0 +1,18 @@
+{
+  "name": "ragini",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Ragini Diagnostic — clinic records + report system",
+  "workspaces": [
+    "shared",
+    "web",
+    "mobile"
+  ],
+  "scripts": {
+    "dev:web":      "npm run dev --workspace=web",
+    "build:web":    "npm run build --workspace=web",
+    "build:shared": "npm run build --workspace=shared",
+    "start:mobile": "npm run start --workspace=mobile",
+    "tsc:mobile":   "npm run tsc --workspace=mobile"
+  }
+}

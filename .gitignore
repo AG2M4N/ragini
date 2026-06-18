@@ -1,0 +1,52 @@
+# ── This .gitignore exists so EAS Build archives a CLEAN mobile project ──
+# It deliberately keeps ALL secrets and patient data (PHI) out of the upload.
+
+# Dependencies (reinstalled on the build server)
+node_modules/
+
+# Server + agent are NOT needed for the mobile build — and hold the secrets/PHI
+server/
+agent/
+
+# Secrets — never upload
+config.json
+config.test.json
+config.*.json
+.env
+.env.*
+*.keystore
+*.jks
+*.pem
+
+# Patient data / PHI — never upload
+data/
+*.db
+*.sqlite
+*.salt
+backups/
+report_storage/
+pending_reports/
+mismatch_reports/
+print_queue/
+local_queue/
+*.pdf
+
+# Build / tooling artifacts
+dist/
+build/
+.expo/
+.gradle/
+android/
+ios/
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.claude/
+
+# OS
+.DS_Store
+
+# Stray archives / not needed for the build
+*.zip
