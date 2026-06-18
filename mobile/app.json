@@ -6,6 +6,10 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "scheme": "ragini",
+    "splash": {
+      "backgroundColor": "#0e0d0b",
+      "resizeMode": "contain"
+    },
     "ios": {
       "supportsTablet": true
     },
