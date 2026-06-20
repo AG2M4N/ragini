@@ -19,7 +19,7 @@ import Modal from "@/components/Modal";
 import { useDebounce } from "@/hooks/useDebounce";
 import { colors, monoFamily, radius, spacing, text } from "@/theme";
 
-type Tab = "pending" | "mismatch";
+type Tab = "pending" | "mismatch" | "stuck";
 
 export default function Reports() {
   const [tab, setTab] = useState<Tab>("pending");
@@ -36,10 +36,24 @@ export default function Reports() {
     queryFn:  () => reportsClient.mismatch(),
     refetchInterval: 30_000,
   });
+  const stuckQ = useQuery({
+    queryKey: ["reports", "stuck"],
+    queryFn:  () => reportsClient.stuck(),
+    refetchInterval: 30_000,
+  });
 
   const retry = useMutation({
     mutationFn: () => reportsClient.retryPending(),
     onSuccess:  () => qc.invalidateQueries({ queryKey: ["reports"] }),
+  });
+
+  const retryOne = useMutation({
+    mutationFn: (id: number) => reportsClient.retryOne(id),
+    onSuccess:  () => {
+      qc.invalidateQueries({ queryKey: ["reports"] });
+      qc.invalidateQueries({ queryKey: ["records"] });
+      qc.invalidateQueries({ queryKey: ["stats"] });
+    },
   });
 
   const discard = useMutation({
@@ -50,7 +64,7 @@ export default function Reports() {
     },
   });
 
-  const current = tab === "pending" ? pendingQ : mismatchQ;
+  const current = tab === "pending" ? pendingQ : tab === "mismatch" ? mismatchQ : stuckQ;
   const rows    = current.data ?? [];
 
   function confirmDiscard(item: PendingReport) {
@@ -98,6 +112,13 @@ export default function Reports() {
           countTone="danger"
           onPress={() => setTab("mismatch")}
         />
+        <TabBtn
+          active={tab === "stuck"}
+          label="Stuck"
+          count={stuckQ.data?.length}
+          countTone="danger"
+          onPress={() => setTab("stuck")}
+        />
       </View>
 
       <FlatList
@@ -112,13 +133,17 @@ export default function Reports() {
             ? <Text style={[text.dim, { textAlign: "center", marginTop: spacing.xl }]}>
                 {tab === "pending"
                   ? "No pending reports — every incoming report has matched a record."
-                  : "No mismatched reports."}
+                  : tab === "mismatch"
+                  ? "No mismatched reports."
+                  : "No stuck reports — nothing is waiting on you."}
               </Text>
             : null
         }
         renderItem={({ item }) => (
           <ReportRow
             r={item}
+            retrying={retryOne.isPending && retryOne.variables === item.id}
+            onRetry={() => retryOne.mutate(item.id)}
             onAssign={() => setAssignTarget(item)}
             onDiscard={() => confirmDiscard(item)}
           />
@@ -168,8 +193,14 @@ function TabBtn({
 }
 
 function ReportRow({
-  r, onAssign, onDiscard,
-}: { r: PendingReport; onAssign: () => void; onDiscard: () => void }) {
+  r, retrying, onRetry, onAssign, onDiscard,
+}: {
+  r: PendingReport;
+  retrying: boolean;
+  onRetry: () => void;
+  onAssign: () => void;
+  onDiscard: () => void;
+}) {
   return (
     <View style={s.row}>
       <View style={{ flex: 1 }}>
@@ -186,6 +217,13 @@ function ReportRow({
       </View>
 
       <View style={{ flexDirection: "row", gap: spacing.xs, marginTop: spacing.sm }}>
+        <Pressable
+          style={[s.actionBtn, s.actionBtnGhost, retrying && { opacity: 0.5 }]}
+          disabled={retrying}
+          onPress={onRetry}
+        >
+          <Text style={s.actionBtnGhostText}>{retrying ? "Retrying…" : "↻ Retry"}</Text>
+        </Pressable>
         <Pressable style={[s.actionBtn, s.actionBtnPrimary]} onPress={onAssign}>
           <Text style={s.actionBtnPrimaryText}>Assign…</Text>
         </Pressable>

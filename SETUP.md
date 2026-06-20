@@ -66,10 +66,16 @@ the target machines by USB / network share.
 
 ### 2a. Install
 
-Run **`ragini-server-setup.exe`**. It installs to
-`C:\Program Files\Ragini Diagnostic\`, pre-creates writable `data\` folders, and
-offers tasks: open TCP/8000 in the firewall, and install the `RaginiServer`
-Windows service (needs NSSM bundled).
+Run **`ragini-server-setup.exe`**. It installs the program to
+`C:\Program Files\Ragini Diagnostic\`, then shows a **Data location** page where
+you choose where the database, reports and backups are stored (default
+`C:\ProgramData\Ragini Diagnostic\data`). **Keep this OFF Program Files and off
+any cloud-synced folder (OneDrive/Nextcloud/Google Drive)** — writing the live
+database into Program Files or a sync folder is what froze the server for ~6h on
+2026-06-19. The installer also offers: open TCP/8000 in the firewall, and install
+the `RaginiServer` Windows service (needs NSSM bundled). The data location is
+saved to `data_dir.txt`; the server reads it on first run and writes the matching
+paths into `config.json`.
 
 ### 2b. Set the database password
 
@@ -162,8 +168,19 @@ Repeat for each reception machine.
 
 ### 4b. Install the agent
 
-Run **`ragini-agent-setup.exe`** → installs to `C:\Program Files\Ragini Agent\`,
-pre-creates the hot folders, and can install the `RaginiAgent` service.
+Run **`ragini-agent-setup.exe`** → installs the program to
+`C:\Program Files\Ragini Agent\`, pre-creates the hot folders
+(`C:\Ragini\Booking`, `C:\Ragini\Reports`), and shows a **Data location** page
+for this PC's working data — local queue, print spool, local DB (default
+`C:\Ragini\data`; keep it local, not cloud-synced). The hot folders are
+unaffected by the data-location choice.
+
+On the **Startup** step, leave **"Start at sign-in"** ticked. The agent shows a
+Yes/No "Print this bill?" dialog on the reception desktop, and that only works
+when it runs in the signed-in user's session. The **Windows service** option is
+headless — it runs in Session 0 (isolated from the desktop) and **cannot show
+the print prompt**, so only use it for an unattended ingest-only PC. Never
+enable both, or two agents will fight over the same hot folders.
 
 ### 4c. Generate an agent API key
 
@@ -201,8 +218,10 @@ Edit `C:\Program Files\Ragini Agent\config.json`:
 }
 ```
 
-> If the agent runs as a **service** (LocalSystem), a per-user SumatraPDF path
-> won't be visible — instead copy `SumatraPDF.exe` into the agent folder and set
+> With the recommended **Start at sign-in** startup, a per-user
+> `...\AppData\Local\SumatraPDF\SumatraPDF.exe` path resolves fine. Only if you
+> run the headless **service** (LocalSystem) is that per-user path invisible —
+> then copy `SumatraPDF.exe` into the agent folder and set
 > `"sumatra_path": "SumatraPDF.exe"`.
 
 ### 4e. Point the LIS + lab software at the hot folders

@@ -2,13 +2,14 @@
 
 import Constants from "expo-constants";
 import {
-  agentKeysApi, auditApi, authApi, backupApi, configApi,
+  agentHealthApi, agentKeysApi, auditApi, authApi, backupApi, configApi,
   createApiClient, recordsApi, reportsApi, statsApi, usersApi,
 } from "@ragini/shared";
 
 import { authStore } from "./store";
 
-const FALLBACK_URL = "http://192.168.1.10:8000";
+// Last-resort only — extra.apiBaseUrl (from app.config.js) is normally always set.
+const FALLBACK_URL = "http://192.168.1.64:8000";
 
 // Resolves the backend URL from app.json → expo.extra.
 //
@@ -72,5 +73,6 @@ export const auditClient     = auditApi(api);
 export const reportsClient   = reportsApi(api);
 export const usersClient     = usersApi(api);
 export const agentKeysClient = agentKeysApi(api);
+export const agentHealthClient = agentHealthApi(api);
 export const backupClient    = backupApi(api);
 export const configClient    = configApi(api);

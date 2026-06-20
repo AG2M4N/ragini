@@ -151,8 +151,11 @@ export const auditApi = (c: ApiClient) => ({
 export const reportsApi = (c: ApiClient) => ({
   pending:   () => c.get<PendingReport[]>("/reports/pending"),
   mismatch:  () => c.get<PendingReport[]>("/reports/mismatch"),
+  stuck:     () => c.get<PendingReport[]>("/reports/stuck"),
   retryPending: () =>
     c.post<{ status: string }>("/reports/retry-pending"),
+  retryOne: (pendingId: number) =>
+    c.post<{ status: string; result: string }>(`/reports/${pendingId}/retry`),
   assign: (pendingId: number, recordId: number) =>
     c.post<{ status: string; record_id: number }>(
       `/reports/${pendingId}/assign/${recordId}`,
@@ -195,6 +198,43 @@ export const agentKeysApi = (c: ApiClient) => ({
     ),
   revoke: (agent_id: string) =>
     c.del<{ status: string }>(`/agent-keys/${agent_id}`),
+});
+
+// ── Agent health / stuck items (owner only) ────────────────────────────────
+
+export interface AgentFailureItem {
+  id?: number;          // outbound-queue items
+  name?: string;        // failed/ files
+  kind?: string;        // report | bill | contact | sync
+  label?: string;       // human-readable description (queue items)
+  endpoint?: string;
+  attempts?: number;
+  last_error?: string;  // queue items
+  reason?: string;      // failed/ files
+  created_at?: string;
+  age_seconds?: number;
+}
+
+export interface AgentHealth {
+  agent_id: string;
+  description: string | null;
+  last_seen_at: string | null;
+  reported_at: string | null;
+  queue_failed: AgentFailureItem[];
+  booking_failed: AgentFailureItem[];
+  report_failed: AgentFailureItem[];
+}
+
+export type AgentFailureType = "queue" | "booking_failed" | "report_failed";
+
+export const agentHealthApi = (c: ApiClient) => ({
+  list: () => c.get<AgentHealth[]>("/agents/health"),
+  // Delete a stuck item so the agent stops retrying it (owner only).
+  cancel: (agentId: string, itemType: AgentFailureType, itemId: string | number) =>
+    c.post<{ status: string }>(
+      `/agents/${encodeURIComponent(agentId)}/failures/cancel`,
+      { item_type: itemType, item_id: String(itemId) },
+    ),
 });
 
 export const backupApi = (c: ApiClient) => ({

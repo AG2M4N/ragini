@@ -38,8 +38,10 @@ Each `.exe` is self-contained; ship them by USB / network share / whatever.
 
 ### Server
 
-- Installs to `C:\Program Files\Ragini Diagnostic\`
-- Pre-creates writable `data\` subfolders (db, backups, report storage, …)
+- Installs the program to `C:\Program Files\Ragini Diagnostic\`
+- **Data location page:** you pick where the db, backups and report storage live
+  (default `C:\ProgramData\Ragini Diagnostic\data`). Keep it off Program Files
+  and off cloud-synced folders. Service logs go there too.
 - Bundles the six report-branding PNGs in `assets\` (the overlay is applied
   server-side now; the agent no longer carries them)
 - Opens TCP/8000 in Windows Firewall (optional task)
@@ -49,10 +51,18 @@ Each `.exe` is self-contained; ship them by USB / network share / whatever.
 
 ### Agent (reception PC)
 
-- Installs to `C:\Program Files\Ragini Agent\`
-- Pre-creates the hot folders (`booking_hot_folder`, `report_hot_folder`,
-  `print_queue`, `local_queue`, `report_print_queue`)
-- Installs `RaginiAgent` Windows service that auto-starts on boot
+- Installs the program to `C:\Program Files\Ragini Agent\`
+- Pre-creates the hot folders (`C:\Ragini\Booking`, `C:\Ragini\Reports`)
+- **Data location page:** you pick where this PC's working data lives — local
+  DB, queues, print spool (default `C:\Ragini\data`; keep it local). The hot
+  folders are separate and unaffected.
+- **Startup choice (pick one):**
+  - **Start at sign-in** (default, recommended) — runs in the reception user's
+    session so the "Print this bill?" Yes/No dialog can appear on screen.
+  - **Windows service** (advanced) — headless background process. A service runs
+    in Windows **Session 0**, which is isolated from the desktop, so it **cannot
+    show the print prompt**. Only use this for an unattended ingest-only PC.
+  - Don't enable both: two agents would fight over the same hot folders.
 
 Each reception PC needs:
 - An **agent API key** from the server's web UI (Owner → Agent Keys → New)
@@ -96,8 +106,8 @@ Each reception PC needs:
 | Start the server service | `sc start RaginiServer` |
 | Stop the server service | `sc stop RaginiServer` |
 | Start the agent service | `sc start RaginiAgent` |
-| View server logs | `Get-Content -Wait "C:\Program Files\Ragini Diagnostic\data\service-stdout.log"` |
-| View agent logs | `Get-Content -Wait "C:\Program Files\Ragini Agent\data\service-stdout.log"` |
+| View server logs | `Get-Content -Wait "<data folder>\service-stdout.log"` (data folder from setup, e.g. `C:\ProgramData\Ragini Diagnostic\data`) |
+| View agent logs | `Get-Content -Wait "<data folder>\service-stdout.log"` (e.g. `C:\Ragini\data`) |
 | Backup now (web UI) | log in as owner → Backups → Backup now |
 | Create another user (web UI) | Users → + New user |
 | Generate an agent key (web UI) | Agent Keys → + New |

@@ -16,6 +16,7 @@ export type RootStackParamList = {
   // Owner-only screens, pushed from the hamburger menu
   OwnerUsers:     undefined;
   OwnerAgentKeys: undefined;
+  OwnerAgents:    undefined;
   OwnerAudit:     undefined;
   OwnerBackups:   undefined;
   OwnerConfig:    undefined;

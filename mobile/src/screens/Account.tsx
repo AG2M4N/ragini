@@ -7,7 +7,10 @@ import {
   View,
 } from "react-native";
 import { useMutation } from "@tanstack/react-query";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
+import type { RootStackParamList } from "@/navigation/types";
 import { apiBaseUrl, authClient, backupClient } from "@/auth/api";
 import { useAuth } from "@/auth/useAuth";
 import Card from "@/components/Card";
@@ -18,6 +21,7 @@ import { colors, monoFamily, radius, spacing, text } from "@/theme";
 
 export default function Account() {
   const auth = useAuth();
+  const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [showPasswordModal, setShowPasswordModal] = useState(false);
 
   const backup = useMutation({
@@ -72,6 +76,12 @@ export default function Account() {
               <Text style={s.btnGhostText}>
                 {backup.isPending ? "Backing up…" : "↓ Backup database now"}
               </Text>
+            </Pressable>
+            <Pressable
+              style={[s.btn, s.btnGhost]}
+              onPress={() => nav.navigate("OwnerAgents")}
+            >
+              <Text style={s.btnGhostText}>⚠ Agent sync &amp; failures</Text>
             </Pressable>
             <Text style={[text.dim, { fontSize: 11 }]}>
               Restore + user management + audit log live in the web app for now.

@@ -105,18 +105,22 @@ export interface RevenuePoint {
 
 export interface Stats {
   total_records: number;
-  total_revenue: number;
+  total_revenue: number;     // payable = total_charged − discount
+  total_collected: number;   // actually received so far
+  total_discount: number;    // total discounts given
+  total_charged: number;     // gross, before discount
   total_due: number;
   due_count: number;
   today_records: number;
-  today_revenue: number;
+  today_revenue: number;     // payable billed today
   reports_ready: number;
   reports_pending: number;
   reports_mismatch: number;
+  reports_stuck: number;       // auto-retry gave up — needs owner Retry/Delete
   reports_sent_today: number;
   // Business metrics
-  avg_bill_value: number;
-  collection_rate: number;   // received ÷ charged, 0..1
+  avg_bill_value: number;    // average payable per bill
+  collection_rate: number;   // collected ÷ payable, 0..1
   dues_0_7: number;
   dues_8_30: number;
   dues_30_plus: number;
@@ -149,5 +153,13 @@ export interface PendingReport {
   first_received: string;
   last_attempt: string | null;
   attempts: number;
-  status: "pending" | "mismatch" | "matched" | "expired" | "missing_file";
+  status:
+    | "pending"
+    | "mismatch"
+    | "stuck"
+    | "matched"
+    | "matched_manual"
+    | "expired"
+    | "missing_file"
+    | "discarded";
 }

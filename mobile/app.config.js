@@ -21,9 +21,11 @@ const isBuild = !!process.env.RAGINI_VARIANT;
 
 // Fallback URLs used when a profile doesn't pass RAGINI_API_BASE_URL.
 // Edit these (or the env in eas.json) to match your server.
+// These are only used if a build profile doesn't pass RAGINI_API_BASE_URL.
+// Keep them matching eas.json so a stray build can't point at a dead address.
 const FALLBACK_URL = {
-  lan:       "http://192.168.0.150:8000",
-  tailscale: "http://ragini-server.tailxxxx.ts.net:8000",
+  lan:       "http://192.168.1.64:8000",
+  tailscale: "http://desktop-9l5ggup.taila94618.ts.net:8000",
 };
 const LABEL = { lan: "LAN", tailscale: "Tailscale" };
 

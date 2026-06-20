@@ -7,7 +7,7 @@ import { recordsClient, reportsClient } from "@/auth/api";
 import Badge from "@/components/Badge";
 import { useDebounce } from "@/hooks/useDebounce";
 
-type Tab = "pending" | "mismatch";
+type Tab = "pending" | "mismatch" | "stuck";
 
 export default function Reports() {
   const [tab, setTab] = useState<Tab>("pending");
@@ -25,10 +25,24 @@ export default function Reports() {
     queryFn:  () => reportsClient.mismatch(),
     refetchInterval: 30_000,
   });
+  const stuckQ = useQuery({
+    queryKey: ["reports", "stuck"],
+    queryFn:  () => reportsClient.stuck(),
+    refetchInterval: 30_000,
+  });
 
   const retryMut = useMutation({
     mutationFn: () => reportsClient.retryPending(),
     onSuccess:  () => qc.invalidateQueries({ queryKey: ["reports"] }),
+  });
+
+  const retryOneMut = useMutation({
+    mutationFn: (id: number) => reportsClient.retryOne(id),
+    onSuccess:  () => {
+      qc.invalidateQueries({ queryKey: ["reports"] });
+      qc.invalidateQueries({ queryKey: ["records"] });
+      qc.invalidateQueries({ queryKey: ["stats"] });
+    },
   });
 
   const discardMut = useMutation({
@@ -39,7 +53,7 @@ export default function Reports() {
     },
   });
 
-  const current = tab === "pending" ? pendingQ : mismatchQ;
+  const current = tab === "pending" ? pendingQ : tab === "mismatch" ? mismatchQ : stuckQ;
   const rows = current.data ?? [];
 
   return (
@@ -68,6 +82,9 @@ export default function Reports() {
         <TabBtn active={tab === "mismatch"} onClick={() => setTab("mismatch")}>
           Mismatch <CountBadge n={mismatchQ.data?.length} tone="danger" />
         </TabBtn>
+        <TabBtn active={tab === "stuck"} onClick={() => setTab("stuck")}>
+          Stuck <CountBadge n={stuckQ.data?.length} tone="danger" />
+        </TabBtn>
       </div>
 
       {/* Body */}
@@ -85,7 +102,9 @@ export default function Reports() {
         <div className="card text-center text-dim py-10">
           {tab === "pending"
             ? "No pending reports — every incoming report has matched a record."
-            : "No mismatched reports."}
+            : tab === "mismatch"
+            ? "No mismatched reports."
+            : "No stuck reports — nothing is waiting on you."}
         </div>
       )}
 
@@ -117,6 +136,15 @@ export default function Reports() {
                   </td>
                   <td className="px-4 py-3 tabular-nums">{r.attempts}</td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <button
+                      className="text-xs text-accent hover:underline mr-3 disabled:opacity-40"
+                      onClick={() => retryOneMut.mutate(r.id)}
+                      disabled={retryOneMut.isPending}
+                    >
+                      {retryOneMut.isPending && retryOneMut.variables === r.id
+                        ? "Retrying…"
+                        : "↻ Retry"}
+                    </button>
                     <button
                       className="text-xs text-accent hover:underline mr-3"
                       onClick={() => setAssignTarget(r)}

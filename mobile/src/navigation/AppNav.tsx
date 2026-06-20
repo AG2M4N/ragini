@@ -10,6 +10,7 @@ import RecordDetail from "@/screens/RecordDetail";
 import Reports      from "@/screens/Reports";
 import OwnerUsers     from "@/screens/owner/OwnerUsers";
 import OwnerAgentKeys from "@/screens/owner/OwnerAgentKeys";
+import OwnerAgents    from "@/screens/owner/OwnerAgents";
 import OwnerAudit     from "@/screens/owner/OwnerAudit";
 import OwnerBackups   from "@/screens/owner/OwnerBackups";
 import OwnerConfig    from "@/screens/owner/OwnerConfig";
@@ -111,6 +112,11 @@ export default function AppNav() {
           name="OwnerAgentKeys"
           component={OwnerAgentKeys}
           options={{ title: "Agent keys" }}
+        />
+        <Stack.Screen
+          name="OwnerAgents"
+          component={OwnerAgents}
+          options={{ title: "Agents" }}
         />
         <Stack.Screen
           name="OwnerAudit"

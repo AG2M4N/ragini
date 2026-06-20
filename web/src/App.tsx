@@ -5,6 +5,7 @@ import RequireAuth from "@/components/RequireAuth";
 import RequireRole from "@/components/RequireRole";
 
 import AgentKeys    from "@/pages/AgentKeys";
+import Agents       from "@/pages/Agents";
 import Audit        from "@/pages/Audit";
 import Backups      from "@/pages/Backups";
 import Config       from "@/pages/Config";
@@ -39,6 +40,7 @@ export default function App() {
 
           <Route path="users"        element={ownerOnly(<Users />)} />
           <Route path="agent-keys"   element={ownerOnly(<AgentKeys />)} />
+          <Route path="agents"       element={ownerOnly(<Agents />)} />
           <Route path="audit"        element={ownerOnly(<Audit />)} />
           <Route path="config"       element={ownerOnly(<Config />)} />
           <Route path="backups"      element={ownerOnly(<Backups />)} />

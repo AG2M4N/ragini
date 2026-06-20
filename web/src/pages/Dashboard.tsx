@@ -57,10 +57,10 @@ export default function Dashboard() {
             to="/records?report_status=ready"
           />
           <ActionCard
-            count={(s?.reports_pending ?? 0) + (s?.reports_mismatch ?? 0)}
+            count={(s?.reports_pending ?? 0) + (s?.reports_mismatch ?? 0) + (s?.reports_stuck ?? 0)}
             title="Reports needing review"
-            sub={`${s?.reports_pending ?? 0} pending · ${s?.reports_mismatch ?? 0} mismatch`}
-            alert={(s?.reports_pending ?? 0) + (s?.reports_mismatch ?? 0) > 0}
+            sub={`${s?.reports_pending ?? 0} pending · ${s?.reports_mismatch ?? 0} mismatch · ${s?.reports_stuck ?? 0} stuck`}
+            alert={(s?.reports_mismatch ?? 0) + (s?.reports_stuck ?? 0) > 0}
             to="/reports"
           />
           <ActionCard
@@ -73,7 +73,7 @@ export default function Dashboard() {
           <ActionCard
             count={s?.today_records ?? 0}
             title="Bookings today"
-            sub={s ? `${rupeeShort(s.today_revenue)} collected` : ""}
+            sub={s ? `${rupeeShort(s.today_revenue)} billed` : ""}
             to="/records"
           />
         </div>
@@ -219,12 +219,14 @@ function KPICol({ s, loading }: { s?: Stats; loading: boolean }) {
   }
   return (
     <div className="grid gap-3 grid-cols-2">
+      <KPI k="Total revenue" v={rupeeShort(s.total_revenue)} sub="payable · all-time" />
+      <KPI k="Collected" v={rupeeShort(s.total_collected)} sub="received so far" />
       <KPI k="Outstanding dues" v={rupeeShort(s.total_due)}
             sub={`${s.due_count} record${s.due_count === 1 ? "" : "s"}`} />
+      <KPI k="Discounts given" v={rupeeShort(s.total_discount)} sub="all-time" />
       <KPI k="Collection rate" v={`${Math.round(s.collection_rate * 100)}%`}
-            sub="received ÷ charged" />
-      <KPI k="Avg bill value" v={rupeeShort(Math.round(s.avg_bill_value))} sub="per record" />
-      <KPI k="Total revenue" v={rupeeShort(s.total_revenue)} sub="all-time" />
+            sub="collected ÷ payable" />
+      <KPI k="Avg bill value" v={rupeeShort(Math.round(s.avg_bill_value))} sub="payable per bill" />
       <KPI k="Total records" v={s.total_records.toLocaleString("en-IN")} sub="all-time" />
       <KPI k="Reports ready" v={String(s.reports_ready)} sub="awaiting send" />
     </div>

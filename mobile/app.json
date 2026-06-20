@@ -17,10 +17,18 @@
       "package": "in.ragini.mobile"
     },
     "plugins": [
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
     ],
     "extra": {
-      "apiBaseUrl": "http://192.168.0.150:8000",
+      "apiBaseUrl": "http://192.168.1.64:8000",
       "followMetroHost": true,
       "variant": "lan",
       "eas": {

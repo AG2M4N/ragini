@@ -1,7 +1,7 @@
 // Configured API client + endpoint groups, shared across the app.
 
 import {
-  agentKeysApi, auditApi, authApi, backupApi, configApi,
+  agentHealthApi, agentKeysApi, auditApi, authApi, backupApi, configApi,
   createApiClient, recordsApi, reportsApi, statsApi, usersApi,
 } from "@ragini/shared";
 
@@ -34,5 +34,6 @@ export const auditClient     = auditApi(api);
 export const reportsClient   = reportsApi(api);
 export const usersClient     = usersApi(api);
 export const agentKeysClient = agentKeysApi(api);
+export const agentHealthClient = agentHealthApi(api);
 export const backupClient    = backupApi(api);
 export const configClient    = configApi(api);

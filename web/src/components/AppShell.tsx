@@ -67,6 +67,12 @@ const Icon = {
       <path d="M8 1.5v2M8 12.5v2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M1.5 8h2M12.5 8h2M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" />
     </svg>
   ),
+  Agents: () => (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className="w-4 h-4">
+      <rect x="2" y="3" width="12" height="8" rx="1" />
+      <path d="M6 14h4M8 11v3M5 7l1.5 1.5L9 5" />
+    </svg>
+  ),
   Out: () => (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className="w-4 h-4">
       <path d="M6 2H3a1 1 0 00-1 1v10a1 1 0 001 1h3" />
@@ -127,7 +133,7 @@ export default function AppShell() {
   });
   const s = statsQ.data;
 
-  const pendingReview = (s?.reports_pending ?? 0) + (s?.reports_mismatch ?? 0);
+  const pendingReview = (s?.reports_pending ?? 0) + (s?.reports_mismatch ?? 0) + (s?.reports_stuck ?? 0);
 
   const main: NavItem[] = [
     { to: "/",        label: "Dashboard", icon: <Icon.Home /> },
@@ -139,6 +145,7 @@ export default function AppShell() {
   const owner: NavItem[] = [
     { to: "/users",      label: "Users",      icon: <Icon.Users /> },
     { to: "/agent-keys", label: "Agent Keys", icon: <Icon.Key /> },
+    { to: "/agents",     label: "Agents",     icon: <Icon.Agents /> },
     { to: "/audit",      label: "Audit Log",  icon: <Icon.Audit /> },
     { to: "/backups",    label: "Backups",    icon: <Icon.Backup /> },
     { to: "/config",     label: "Config",     icon: <Icon.Cog /> },

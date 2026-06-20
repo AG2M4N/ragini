@@ -40,7 +40,7 @@ export default function Dashboard() {
 
   const s = statsQ.data;
   const refreshing = statsQ.isFetching || recentQ.isFetching;
-  const pendingReview = (s?.reports_pending ?? 0) + (s?.reports_mismatch ?? 0);
+  const pendingReview = (s?.reports_pending ?? 0) + (s?.reports_mismatch ?? 0) + (s?.reports_stuck ?? 0);
 
   function refresh() {
     statsQ.refetch(); recentQ.refetch();
@@ -72,14 +72,26 @@ export default function Dashboard() {
       {/* KPIs */}
       <View style={styles.row}>
         <StatTile
+          label="Total revenue"
+          value={`₹${rupeeShortNum(s?.total_revenue ?? 0)}`}
+          hint="payable · all-time"
+        />
+        <StatTile
+          label="Collected"
+          value={`₹${rupeeShortNum(s?.total_collected ?? 0)}`}
+          hint="received so far"
+        />
+      </View>
+      <View style={styles.row}>
+        <StatTile
           label="Outstanding"
           value={`₹${(s?.total_due ?? 0).toLocaleString("en-IN")}`}
           hint={s ? `${s.due_count} record${s.due_count === 1 ? "" : "s"}` : ""}
           tone={s && s.total_due > 0 ? "bad" : "good"}
         />
         <StatTile
-          label="Total revenue"
-          value={`₹${rupeeShortNum(s?.total_revenue ?? 0)}`}
+          label="Discounts"
+          value={`₹${rupeeShortNum(s?.total_discount ?? 0)}`}
           hint="all-time"
         />
       </View>
@@ -87,13 +99,13 @@ export default function Dashboard() {
         <StatTile
           label="Collection rate"
           value={`${Math.round((s?.collection_rate ?? 0) * 100)}%`}
-          hint="received ÷ charged"
+          hint="collected ÷ payable"
           tone={s && s.collection_rate < 0.75 ? "warn" : "good"}
         />
         <StatTile
           label="Avg bill"
           value={`₹${rupeeShortNum(Math.round(s?.avg_bill_value ?? 0))}`}
-          hint="per record"
+          hint="payable / bill"
         />
       </View>
       <View style={styles.row}>
@@ -126,7 +138,7 @@ export default function Dashboard() {
         <ActionCard
           count={pendingReview}
           title="Reports needing review"
-          sub={`${s?.reports_pending ?? 0} pending · ${s?.reports_mismatch ?? 0} mismatch`}
+          sub={`${s?.reports_pending ?? 0} pending · ${s?.reports_mismatch ?? 0} mismatch · ${s?.reports_stuck ?? 0} stuck`}
           alert={pendingReview > 0}
           onPress={() => nav.navigate("Main", { screen: "ReportsTab" })}
         />

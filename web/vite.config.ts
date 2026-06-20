@@ -14,10 +14,13 @@ export default defineConfig({
   },
   server: {
     port: 3000,
-    // Allow access over a Tailscale MagicDNS name
-    // (e.g. http://ragini-server.tailxxxx.ts.net:3000). Vite otherwise
-    // rejects requests whose Host header it doesn't recognise.
-    allowedHosts: [".ts.net"],
+    host: true,            // bind every LAN interface (same as `vite --host`)
+    // Allow opening the app by LAN computer name (http://RAGINI-SERVER:3000) and
+    // over Tailscale — not just by IP. Vite otherwise blocks Host headers it
+    // doesn't recognise (a DNS-rebinding guard). `true` is acceptable here: the
+    // app is only reachable on the clinic LAN / tailnet (never the public
+    // internet) and every page still requires login.
+    allowedHosts: true,
     proxy: {
       "/api": {
         target: "http://127.0.0.1:8000",

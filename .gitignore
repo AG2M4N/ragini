@@ -4,9 +4,11 @@
 # Dependencies (reinstalled on the build server)
 node_modules/
 
-# Server + agent are NOT needed for the mobile build — and hold the secrets/PHI
+# Server + agent + monitor are NOT needed for the mobile build — and hold
+# secrets/PHI (the monitor's config.json carries the Discord webhook URL).
 server/
 agent/
+monitor/
 
 # Secrets — never upload
 config.json
