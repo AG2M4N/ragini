@@ -48,6 +48,9 @@ export default function Dashboard() {
   const refreshing = statsQ.isFetching || recentQ.isFetching || dueQ.isFetching;
   const pendingReview = (s?.reports_pending ?? 0) + (s?.reports_mismatch ?? 0) + (s?.reports_stuck ?? 0);
   const dueRecords = dueQ.data?.records ?? [];
+  // Server reachability — the /stats fetch is our liveness probe.
+  const serverStatus: "checking" | "online" | "offline" =
+    statsQ.isLoading ? "checking" : statsQ.isError ? "offline" : "online";
 
   const series: RevenuePoint[] = s?.revenue_series ?? [];
   const lastIdx = series.length - 1;
@@ -89,6 +92,14 @@ export default function Dashboard() {
   const monthRate = monthRevenue > 0 ? monthCollected / monthRevenue : 0;
   const monthAvg  = monthBookings > 0 ? Math.round(monthRevenue / monthBookings) : 0;
 
+  // Tapping a candle or pressing an arrow moves the selection by ONE day; the
+  // 7-candle window scrolls only when the new selection would be off-screen.
+  function selectIdx(i: number) {
+    const n = Math.min(Math.max(i, 0), lastIdx);
+    setSelIdx(n === lastIdx ? null : n);
+    if (n < start) setWinStart(n);
+    else if (n > start + WINDOW - 1) setWinStart(n - WINDOW + 1);
+  }
   function refresh() { statsQ.refetch(); recentQ.refetch(); dueQ.refetch(); }
   function backToToday() { setSelIdx(null); setWinStart(null); }
 
@@ -100,6 +111,20 @@ export default function Dashboard() {
       onRefresh={refresh}
       onMenu={isOwner ? () => setShowMenu(true) : undefined}
     >
+      {/* Server reachability */}
+      <View style={styles.statusRow}>
+        <View
+          style={[styles.statusDot, {
+            backgroundColor: serverStatus === "online" ? colors.good
+              : serverStatus === "offline" ? colors.bad : colors.paperMute,
+          }]}
+        />
+        <Text style={styles.statusText}>
+          {serverStatus === "online" ? "Server online"
+            : serverStatus === "offline" ? "Server offline" : "Checking server…"}
+        </Text>
+      </View>
+
       {/* Hero — revenue for the selected day + tap-to-pick candle chart */}
       <Card>
         <View style={styles.heroHead}>
@@ -121,8 +146,7 @@ export default function Dashboard() {
             series={series}
             start={start}
             sel={sel}
-            onPage={setWinStart}
-            onSelect={setSelIdx}
+            onSelect={selectIdx}
           />
         )}
       </Card>
@@ -235,29 +259,28 @@ export default function Dashboard() {
   );
 }
 
-// ── Candle chart: 7 bars at a time, arrows to page, tap to select ─────────
+// ── Candle chart: 7 bars; tap a bar or use ‹ › to step one day at a time ──
 
 function CandleChart({
-  series, start, sel, onPage, onSelect,
+  series, start, sel, onSelect,
 }: {
   series: RevenuePoint[];
   start: number;
   sel: number;
-  onPage: (start: number) => void;
   onSelect: (i: number) => void;
 }) {
   const view = series.slice(start, start + WINDOW);
   const max = Math.max(1, ...view.map((p) => p.revenue));
-  const lastStart = Math.max(0, series.length - WINDOW);
-  const canPrev = start > 0;
-  const canNext = start < lastStart;
+  const lastIdx = series.length - 1;
+  const canPrev = sel > 0;
+  const canNext = sel < lastIdx;
 
   return (
     <View style={styles.candleWrap}>
       <Pressable
         disabled={!canPrev}
         hitSlop={10}
-        onPress={() => onPage(Math.max(0, start - WINDOW))}
+        onPress={() => onSelect(sel - 1)}
         style={styles.candleArrowBtn}
       >
         <Text style={[styles.candleArrow, !canPrev && styles.candleArrowOff]}>‹</Text>
@@ -289,7 +312,7 @@ function CandleChart({
       <Pressable
         disabled={!canNext}
         hitSlop={10}
-        onPress={() => onPage(Math.min(lastStart, start + WINDOW))}
+        onPress={() => onSelect(sel + 1)}
         style={styles.candleArrowBtn}
       >
         <Text style={[styles.candleArrow, !canNext && styles.candleArrowOff]}>›</Text>
@@ -338,6 +361,10 @@ function dayNum(iso: string): string {
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: spacing.sm },
+
+  statusRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: spacing.sm },
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
+  statusText: { color: colors.paperDim, fontSize: 12 },
   sectionLabel: {
     color: colors.paperMute, fontSize: 11, letterSpacing: 1.2,
     textTransform: "uppercase", marginTop: spacing.sm, marginBottom: -spacing.xs,
