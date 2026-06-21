@@ -154,7 +154,7 @@ export default function Records() {
           style={[s.pickPill, dateIsOther && s.pickPillOn]}
           onPress={() => setShowPicker(true)}
         >
-          <Text style={[s.pickPillLabel, dateIsOther && s.dayPillTextOn]} numberOfLines={1}>
+          <Text style={[s.pickPillLabel, dateIsOther && s.dayPillTextOn]}>
             {dateIsOther && date ? ddmmyyyy(date) : "Pick date"}
           </Text>
           <Text style={s.dateChevron}>▾</Text>
@@ -323,9 +323,9 @@ function DayPill({
       onPress={onPress}
       style={({ pressed }) => [s.dayPill, on && s.dayPillOn, pressed && { opacity: 0.7 }]}
     >
-      <Text style={[s.dayPillLabel, on && s.dayPillTextOn]} numberOfLines={1}>
-        {label}
-      </Text>
+      {/* No numberOfLines: inside a horizontal ScrollView it measures the text
+          at 0 width and blanks the pill. Labels are short, so they never wrap. */}
+      <Text style={[s.dayPillLabel, on && s.dayPillTextOn]}>{label}</Text>
     </Pressable>
   );
 }
