@@ -14,7 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker, {
   type DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { relativeTime } from "@ragini/shared";
@@ -85,8 +85,26 @@ export default function Records() {
     },
   });
 
-  const rows: RecordSummary[] = q.data?.pages.flatMap((p) => p.records) ?? [];
+  // For a single-day view (one page → exact) sort by serial descending. For
+  // "All dates" keep the server's order (id desc) so paginated loads don't
+  // reshuffle as you scroll.
+  const rows: RecordSummary[] = useMemo(() => {
+    const all = q.data?.pages.flatMap((p) => p.records) ?? [];
+    return date ? [...all].sort((a, b) => serialNum(b) - serialNum(a)) : all;
+  }, [q.data, date]);
   const total = q.data?.pages[0]?.total ?? 0;
+
+  // Always-today query (independent of the date filter) to flag missing serials.
+  const todayStr = ddmmyyyy(new Date());
+  const todayQ = useQuery({
+    queryKey: ["records", "today-serials", todayStr],
+    queryFn:  () => recordsClient.list({ date: todayStr, limit: 500 }),
+    refetchInterval: 5000,
+  });
+  const missing = useMemo(
+    () => computeMissingSerials(todayQ.data?.records ?? []),
+    [todayQ.data],
+  );
 
   return (
     <SafeAreaView style={s.root} edges={["top"]}>
@@ -99,6 +117,9 @@ export default function Records() {
         </Text>
         <Text style={s.title}>Records</Text>
       </View>
+
+      {/* Missing serials for today */}
+      {!todayQ.isLoading && <MissingToday missing={missing} />}
 
       {/* Search */}
       <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.sm }}>
@@ -114,7 +135,8 @@ export default function Records() {
         />
       </View>
 
-      {/* Day selector — quick access to the past week */}
+      {/* Date selector — the past week plus any other date, in one row */}
+      <Text style={s.groupLabel}>Date</Text>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -130,20 +152,16 @@ export default function Records() {
             onPress={() => setDate(w.d)}
           />
         ))}
-      </ScrollView>
-
-      {/* Any other date via the native picker */}
-      <View style={s.otherDateRow}>
         <Pressable
-          style={[s.dateBtn, dateIsOther && s.dateBtnOn]}
+          style={[s.pickPill, dateIsOther && s.pickPillOn]}
           onPress={() => setShowPicker(true)}
         >
-          <Text style={s.dateBtnLabel}>
-            {dateIsOther && date ? ddmmyyyy(date) : "Pick another date"}
+          <Text style={[s.pickPillLabel, dateIsOther && s.dayPillTextOn]} numberOfLines={1}>
+            {dateIsOther && date ? ddmmyyyy(date) : "Pick date"}
           </Text>
           <Text style={s.dateChevron}>▾</Text>
         </Pressable>
-      </View>
+      </ScrollView>
       {showPicker && (
         <DateTimePicker
           value={date ?? new Date()}
@@ -163,6 +181,7 @@ export default function Records() {
       )}
 
       {/* Filter chips */}
+      <View style={s.sectionDivider} />
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -241,8 +260,10 @@ function RecordRow({ r, onPress }: { r: RecordSummary; onPress: () => void }) {
           {r.patient_name || "—"}
         </Text>
         <Text style={s.rowMeta} numberOfLines={1}>
+          <Text style={s.rowSerial}>Sl# {r.serial_no ?? "—"}</Text>
+          {"   ·   "}
           <Text style={{ fontFamily: monoFamily }}>{r.patient_id}</Text>
-          {"  ·  "}{r.date} · Sl# {r.serial_no}
+          {"  ·  "}{r.date}
         </Text>
         {r.phone_number && (
           <Text style={s.rowPhone} numberOfLines={1}>📞 {r.phone_number}</Text>
@@ -268,6 +289,23 @@ function RecordRow({ r, onPress }: { r: RecordSummary; onPress: () => void }) {
         <Text style={s.rowTime}>{relativeTime(r.updated_at)}</Text>
       </View>
     </Pressable>
+  );
+}
+
+// ── Missing-serials banner ─────────────────────────────────────────────
+
+function MissingToday({ missing }: { missing: number[] }) {
+  const none = missing.length === 0;
+  return (
+    <View style={[s.missCard, { borderColor: none ? colors.border : colors.bad }]}>
+      <Text style={s.missLabel}>Missing serials · today</Text>
+      <Text
+        style={[s.missValue, { color: none ? colors.paperMute : colors.bad }]}
+        numberOfLines={2}
+      >
+        {none ? "None — all serials accounted for ✓" : missing.join(",  ")}
+      </Text>
+    </View>
   );
 }
 
@@ -322,20 +360,25 @@ const s = StyleSheet.create({
     fontSize: 13,
   },
 
+  groupLabel: {
+    color: colors.paperMute, fontSize: 10,
+    textTransform: "uppercase", letterSpacing: 1.2,
+    paddingHorizontal: spacing.lg, marginBottom: 6,
+  },
   dayRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 7,
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
+    paddingBottom: spacing.md,
   },
   dayPill: {
     alignItems: "center",
     justifyContent: "center",
-    minWidth: 56,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
+    minWidth: 60,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 11,
     backgroundColor: colors.cardalt,
     borderWidth: 1,
     borderColor: colors.border2,
@@ -345,21 +388,44 @@ const s = StyleSheet.create({
   dayPillSub:    { color: colors.paperMute, fontSize: 10, marginTop: 1, fontVariant: ["tabular-nums"] },
   dayPillTextOn: { color: colors.accent },
 
-  otherDateRow: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
-  dateBtn: {
+  pickPill: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 8,
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 11,
     backgroundColor: colors.cardalt,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 9,
     borderWidth: 1,
     borderColor: colors.border2,
   },
-  dateBtnOn:    { borderColor: colors.accent },
-  dateBtnLabel: { color: colors.paper, fontSize: 13 },
+  pickPillOn:    { borderColor: colors.accent },
+  pickPillLabel: { color: colors.paper, fontSize: 12.5, fontWeight: "500" },
+
+  sectionDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border2,
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+  },
+
+  missCard: {
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    backgroundColor: colors.card,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+  },
+  missLabel: {
+    color: colors.paperMute, fontSize: 10,
+    textTransform: "uppercase", letterSpacing: 1,
+  },
+  missValue: {
+    fontSize: 13, marginTop: 2, fontWeight: "600", fontVariant: ["tabular-nums"],
+  },
+
   dateChevron:  { color: colors.paperMute, fontSize: 12 },
 
   doneBtn: { alignSelf: "flex-end", paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
@@ -394,6 +460,7 @@ const s = StyleSheet.create({
   },
   rowName:   { color: colors.paper, fontSize: 14, fontWeight: "500" },
   rowMeta:   { color: colors.paperMute, fontSize: 11, marginTop: 2 },
+  rowSerial: { color: colors.paper, fontSize: 11.5, fontWeight: "700" },
   rowPhone:  { color: colors.paperMute, fontSize: 11, marginTop: 2 },
   rowAmount: { color: colors.paper, fontSize: 13, fontVariant: ["tabular-nums"] },
   rowDue:    { color: colors.bad, fontSize: 11, fontVariant: ["tabular-nums"] },
@@ -407,4 +474,33 @@ function ddmmyyyy(d: Date): string {
   const day = String(d.getDate()).padStart(2, "0");
   const m   = String(d.getMonth() + 1).padStart(2, "0");
   return `${day}/${m}/${d.getFullYear()}`;
+}
+
+// Numeric serial for descending sort; non-numeric serials sink to the bottom.
+function serialNum(r: RecordSummary): number {
+  const n = parseInt((r.serial_no ?? "").trim(), 10);
+  return Number.isFinite(n) ? n : -Infinity;
+}
+
+// Serials missing from TODAY's bookings. Normal serials and the special 3xxx
+// series are checked independently, so the jump from a normal serial to a 3xxx
+// one never flags the whole range between them.
+function computeMissingSerials(records: RecordSummary[]): number[] {
+  const normal: number[] = [];
+  const special: number[] = [];
+  for (const r of records) {
+    const sv = (r.serial_no ?? "").trim();
+    if (!/^\d+$/.test(sv)) continue;            // ignore non-numeric serials
+    (/^3\d{3}$/.test(sv) ? special : normal).push(parseInt(sv, 10));
+  }
+  const gaps = (arr: number[]): number[] => {
+    if (arr.length < 2) return [];
+    const set = new Set(arr);
+    const out: number[] = [];
+    for (let i = Math.min(...arr) + 1; i < Math.max(...arr); i++) {
+      if (!set.has(i)) out.push(i);
+    }
+    return out;
+  };
+  return [...gaps(normal), ...gaps(special)].sort((a, b) => a - b);
 }

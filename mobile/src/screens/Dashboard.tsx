@@ -1,10 +1,10 @@
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useRef, useState } from "react";
+import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery } from "@tanstack/react-query";
 import { relativeTime } from "@ragini/shared";
-import type { RevenuePoint, Stats } from "@ragini/shared";
+import type { RevenuePoint } from "@ragini/shared";
 
 import { recordsClient, statsClient } from "@/auth/api";
 import { useAuth } from "@/auth/useAuth";
@@ -15,7 +15,7 @@ import Card from "@/components/Card";
 import OwnerMenu from "@/components/OwnerMenu";
 import Screen from "@/components/Screen";
 import StatTile from "@/components/StatTile";
-import { colors, monoFamily, serifFamily, spacing, text } from "@/theme";
+import { colors, monoFamily, serifFamily, spacing } from "@/theme";
 import type { RootStackParamList } from "@/navigation/types";
 
 const REFRESH_MS = 30_000;
@@ -38,12 +38,36 @@ export default function Dashboard() {
     refetchInterval: REFRESH_MS,
   });
 
+  // Only the unpaid records (small set), so we can total dues by day/month on
+  // the device without a dedicated server endpoint.
+  const dueQ = useQuery({
+    queryKey: ["records", "due-all"],
+    queryFn:  () => recordsClient.list({ paid_status: "due", limit: 500 }),
+    refetchInterval: REFRESH_MS,
+  });
+
   const s = statsQ.data;
-  const refreshing = statsQ.isFetching || recentQ.isFetching;
+  const refreshing = statsQ.isFetching || recentQ.isFetching || dueQ.isFetching;
   const pendingReview = (s?.reports_pending ?? 0) + (s?.reports_mismatch ?? 0) + (s?.reports_stuck ?? 0);
 
+  // This-month revenue from the daily series (already payable, after discount).
+  const series: RevenuePoint[] = s?.revenue_series ?? [];
+  const ymISO  = monthKeyISO(new Date());
+  const monthRevenue  = series.filter((p) => p.date.startsWith(ymISO)).reduce((a, p) => a + p.revenue, 0);
+  const monthBookings = series.filter((p) => p.date.startsWith(ymISO)).reduce((a, p) => a + p.bookings, 0);
+
+  // Outstanding split by day / month from the unpaid records.
+  const todayStr = ddmmyyyy(new Date());
+  const mmYYYY   = todayStr.slice(3); // "mm/yyyy"
+  let dayDue = 0, dayCount = 0, monthDue = 0, monthCount = 0;
+  for (const r of dueQ.data?.records ?? []) {
+    if (!r.date) continue;
+    if (r.date === todayStr) { dayDue += r.balance; dayCount++; }
+    if (r.date.slice(3) === mmYYYY) { monthDue += r.balance; monthCount++; }
+  }
+
   function refresh() {
-    statsQ.refetch(); recentQ.refetch();
+    statsQ.refetch(); recentQ.refetch(); dueQ.refetch();
   }
 
   return (
@@ -54,45 +78,35 @@ export default function Dashboard() {
       onRefresh={refresh}
       onMenu={isOwner ? () => setShowMenu(true) : undefined}
     >
-      {/* Hero — today's revenue + 30-day trend */}
+      {/* Hero — scrub the bars to see any day's revenue */}
       <Card>
-        <Text style={styles.heroLabel}>Today's revenue</Text>
-        <Text style={styles.hero}>
-          <Text style={styles.heroRupee}>₹</Text>
-          {(s?.today_revenue ?? 0).toLocaleString("en-IN")}
-        </Text>
-        <View style={styles.heroSubRow}>
-          <Text style={styles.heroSub}>{s?.today_records ?? "—"} bookings</Text>
-          <Text style={styles.heroDot}>·</Text>
-          <Text style={styles.heroSub}>{s?.reports_sent_today ?? "—"} reports sent</Text>
-        </View>
-        <RevenueBars series={s?.revenue_series ?? []} />
+        <RevenueScrubber series={series} reportsSentToday={s?.reports_sent_today ?? 0} />
       </Card>
 
       {/* KPIs */}
       <View style={styles.row}>
         <StatTile
           label="Total revenue"
-          value={`₹${rupeeShortNum(s?.total_revenue ?? 0)}`}
-          hint="payable · all-time"
+          value={`₹${rupeeShortNum(monthRevenue)}`}
+          hint={`this month · ${monthBookings} bills`}
         />
         <StatTile
-          label="Collected"
-          value={`₹${rupeeShortNum(s?.total_collected ?? 0)}`}
-          hint="received so far"
+          label="Total records"
+          value={(s?.today_records ?? 0).toLocaleString("en-IN")}
+          hint="today"
         />
       </View>
       <View style={styles.row}>
         <StatTile
           label="Outstanding"
-          value={`₹${(s?.total_due ?? 0).toLocaleString("en-IN")}`}
-          hint={s ? `${s.due_count} record${s.due_count === 1 ? "" : "s"}` : ""}
-          tone={s && s.total_due > 0 ? "bad" : "good"}
+          value={`₹${dayDue.toLocaleString("en-IN")}`}
+          hint={`today · ${dayCount} record${dayCount === 1 ? "" : "s"}`}
+          tone={dayDue > 0 ? "bad" : "good"}
         />
         <StatTile
-          label="Discounts"
-          value={`₹${rupeeShortNum(s?.total_discount ?? 0)}`}
-          hint="all-time"
+          label="Collected"
+          value={`₹${rupeeShortNum(s?.total_collected ?? 0)}`}
+          hint="received so far"
         />
       </View>
       <View style={styles.row}>
@@ -108,22 +122,14 @@ export default function Dashboard() {
           hint="payable / bill"
         />
       </View>
+      {/* Month outstanding — kept at the bottom as a lower-priority summary */}
       <View style={styles.row}>
         <StatTile
-          label="Total records"
-          value={(s?.total_records ?? 0).toLocaleString("en-IN")}
-          hint="all-time"
-        />
-        <StatTile
-          label="Reports ready"
-          value={(s?.reports_ready ?? 0).toLocaleString("en-IN")}
-          hint="awaiting send"
-          tone={s && s.reports_ready > 0 ? "accent" : "neutral"}
+          label="Outstanding"
+          value={`₹${monthDue.toLocaleString("en-IN")}`}
+          hint={`this month · ${monthCount} record${monthCount === 1 ? "" : "s"}`}
         />
       </View>
-
-      {/* Dues aging */}
-      <DuesAging s={s} />
 
       {/* Action items */}
       <Text style={styles.sectionLabel}>Needs attention</Text>
@@ -199,74 +205,97 @@ export default function Dashboard() {
   );
 }
 
-// ── 30-day revenue sparkline (View-based bars, no SVG dep) ───────────────
+// ── Revenue hero with a draggable day scrubber ───────────────────────────
+// Slide a finger across the bars to select any day in the 30-day series; the
+// big number, label and bookings update to that day.
 
-function RevenueBars({ series }: { series: RevenuePoint[] }) {
-  if (series.length < 2) return null;
+function RevenueScrubber({
+  series, reportsSentToday,
+}: { series: RevenuePoint[]; reportsSentToday: number }) {
+  const [selIdx, setSelIdx] = useState<number | null>(null); // null = follow today
+  const widthRef = useRef(0);
+  const lenRef = useRef(series.length);
+  lenRef.current = series.length;
+
+  function pick(x: number) {
+    const w = widthRef.current, n = lenRef.current;
+    if (w <= 0 || n <= 0) return;
+    setSelIdx(Math.max(0, Math.min(n - 1, Math.floor((x / w) * n))));
+  }
+
+  const pan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (e) => pick(e.nativeEvent.locationX),
+      onPanResponderMove:  (e) => pick(e.nativeEvent.locationX),
+    }),
+  ).current;
+
+  if (series.length === 0) {
+    return (
+      <>
+        <Text style={styles.heroLabel}>Today's revenue</Text>
+        <Text style={styles.hero}><Text style={styles.heroRupee}>₹</Text>0</Text>
+      </>
+    );
+  }
+
+  const lastIdx = series.length - 1;
+  const idx = selIdx == null ? lastIdx : Math.min(selIdx, lastIdx);
+  const point = series[idx];
+  const isToday = idx === lastIdx;
   const max = Math.max(1, ...series.map((p) => p.revenue));
+
   return (
-    <View style={styles.bars}>
-      {series.map((p, i) => (
+    <>
+      <Text style={styles.heroLabel}>
+        {isToday ? "Today's revenue" : fmtDay(point.date)}
+      </Text>
+      <Text style={styles.hero}>
+        <Text style={styles.heroRupee}>₹</Text>
+        {(point.revenue ?? 0).toLocaleString("en-IN")}
+      </Text>
+      <View style={styles.heroSubRow}>
+        <Text style={styles.heroSub}>{point.bookings} bookings</Text>
+        {isToday && (
+          <>
+            <Text style={styles.heroDot}>·</Text>
+            <Text style={styles.heroSub}>{reportsSentToday} reports sent</Text>
+          </>
+        )}
+      </View>
+
+      {series.length >= 2 && (
         <View
-          key={p.date}
-          style={{
-            flex: 1,
-            height: Math.max(2, (p.revenue / max) * 34),
-            backgroundColor: colors.accent,
-            opacity: i === series.length - 1 ? 1 : 0.45,
-            borderRadius: 1,
-          }}
-        />
-      ))}
-    </View>
-  );
-}
-
-// ── Dues aging (stacked bar + buckets) ───────────────────────────────────
-
-function DuesAging({ s }: { s?: Stats }) {
-  if (!s) return null;
-  const b0 = s.dues_0_7, b1 = s.dues_8_30, b2 = s.dues_30_plus;
-  const total = b0 + b1 + b2;
-  return (
-    <Card>
-      <View style={styles.agingHead}>
-        <Text style={text.label}>Outstanding dues by age</Text>
-        <Text style={styles.agingTotal}>₹{total.toLocaleString("en-IN")} total</Text>
-      </View>
-      {total === 0 ? (
-        <Text style={[styles.dim, { marginTop: spacing.sm }]}>No outstanding dues.</Text>
-      ) : (
-        <>
-          <View style={styles.agingBar}>
-            {b0 > 0 && <View style={{ flex: b0, backgroundColor: colors.good }} />}
-            {b1 > 0 && <View style={{ flex: b1, backgroundColor: colors.warn }} />}
-            {b2 > 0 && <View style={{ flex: b2, backgroundColor: colors.bad }} />}
+          {...pan.panHandlers}
+          onLayout={(e) => { widthRef.current = e.nativeEvent.layout.width; }}
+          style={styles.scrubArea}
+        >
+          <View style={styles.bars}>
+            {series.map((p, i) => (
+              <View
+                key={p.date}
+                style={{
+                  flex: 1,
+                  height: Math.max(2, (p.revenue / max) * 34),
+                  backgroundColor: colors.accent,
+                  opacity: i === idx ? 1 : 0.3,
+                  borderRadius: 1,
+                }}
+              />
+            ))}
           </View>
-          <View style={styles.agingBuckets}>
-            <AgeBucket label="0–7 days"  amount={b0} color={colors.good} total={total} />
-            <AgeBucket label="8–30 days" amount={b1} color={colors.warn} total={total} />
-            <AgeBucket label="30+ days"  amount={b2} color={colors.bad}  total={total} />
-          </View>
-        </>
+        </View>
       )}
-    </Card>
-  );
-}
-
-function AgeBucket({
-  label, amount, color, total,
-}: { label: string; amount: number; color: string; total: number }) {
-  const pct = total > 0 ? Math.round((amount / total) * 100) : 0;
-  return (
-    <View style={{ flex: 1 }}>
-      <View style={styles.agingDotRow}>
-        <View style={[styles.agingDot, { backgroundColor: color }]} />
-        <Text style={styles.agingBucketLabel}>{label}</Text>
-      </View>
-      <Text style={styles.agingAmount}>₹{rupeeShortNum(amount)}</Text>
-      <Text style={styles.agingPct}>{pct}% of dues</Text>
-    </View>
+      {series.length >= 2 && (
+        isToday
+          ? <Text style={styles.scrubHint}>slide over the bars to see earlier days</Text>
+          : <Pressable onPress={() => setSelIdx(null)} hitSlop={8}>
+              <Text style={styles.scrubReset}>‹ back to today</Text>
+            </Pressable>
+      )}
+    </>
   );
 }
 
@@ -287,6 +316,21 @@ function todayLabel(): string {
   const day = d.toLocaleDateString("en-GB", { weekday: "long" });
   const date = d.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
   return `Today, ${day} ${date}`;
+}
+
+// Records carry dd/mm/yyyy dates; the revenue series carries ISO yyyy-mm.
+function ddmmyyyy(d: Date): string {
+  const day = String(d.getDate()).padStart(2, "0");
+  const m   = String(d.getMonth() + 1).padStart(2, "0");
+  return `${day}/${m}/${d.getFullYear()}`;
+}
+function monthKeyISO(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+function fmtDay(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  return dt.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
 }
 
 const styles = StyleSheet.create({
@@ -318,42 +362,22 @@ const styles = StyleSheet.create({
   heroSub:    { color: colors.paperDim, fontSize: 12 },
   heroDot:    { color: colors.paperMute, fontSize: 12 },
 
-  // 30-day revenue bars
+  // 30-day revenue bars + scrubber
+  scrubArea: { marginTop: spacing.md, paddingVertical: 8 },
   bars: {
     flexDirection: "row",
     alignItems: "flex-end",
     height: 34,
     gap: 1.5,
-    marginTop: spacing.md,
   },
-
-  // Dues aging
-  agingHead: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  agingTotal: { color: colors.paperDim, fontSize: 12 },
-  agingBar: {
-    flexDirection: "row",
-    height: 10,
-    borderRadius: 5,
-    overflow: "hidden",
-    backgroundColor: colors.cardalt,
-    marginTop: spacing.md,
-  },
-  agingBuckets: { flexDirection: "row", gap: spacing.md, marginTop: spacing.md },
-  agingDotRow:  { flexDirection: "row", alignItems: "center", gap: 5 },
-  agingDot:     { width: 8, height: 8, borderRadius: 4 },
-  agingBucketLabel: {
+  scrubHint: {
     color: colors.paperMute, fontSize: 10,
-    textTransform: "uppercase", letterSpacing: 0.8,
+    textAlign: "center", marginTop: 6, letterSpacing: 0.4,
   },
-  agingAmount: {
-    color: colors.paper, fontSize: 16,
-    fontVariant: ["tabular-nums"], marginTop: 4,
+  scrubReset: {
+    color: colors.accent, fontSize: 11.5,
+    textAlign: "center", marginTop: 6,
   },
-  agingPct: { color: colors.paperMute, fontSize: 10.5, marginTop: 1 },
 
   // Recent activity rows
   recentRow: {
