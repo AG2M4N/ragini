@@ -4,7 +4,6 @@ import {
   Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -45,23 +44,16 @@ export default function Records() {
   const dSearch = useDebounce(search, 300);
   const apiDate = date ? ddmmyyyy(date) : undefined;
 
-  // Past 7 days as quick-pick pills (today first).
-  const week = useMemo(() => {
-    const base = new Date();
-    base.setHours(0, 0, 0, 0);
-    return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(base);
-      d.setDate(base.getDate() - i);
-      return {
-        d,
-        key:   ddmmyyyy(d),
-        label: i === 0 ? "Today" : i === 1 ? "Yesterday"
-                       : d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric" }),
-      };
-    });
-  }, []);
-  const dateKey     = date ? ddmmyyyy(date) : null;
-  const dateIsOther = !!date && !week.some((w) => w.key === dateKey);
+  // Date stepper: ◀ ▶ move one day; "All" clears; 📅 opens the picker.
+  const today0 = startOfDay(new Date());
+  const atToday = !!date && ddmmyyyy(date) === ddmmyyyy(today0);
+  function stepDay(delta: number) {
+    if (!date) { setDate(today0); return; }          // from "All" → land on today
+    const d = startOfDay(date);
+    d.setDate(d.getDate() + delta);
+    if (d.getTime() > today0.getTime()) return;       // never go into the future
+    setDate(d);
+  }
 
   const q = useInfiniteQuery({
     queryKey: ["records", dSearch, paidStatus, reportStatus, apiDate],
@@ -139,32 +131,32 @@ export default function Records() {
         />
       </View>
 
-      {/* Date selector — the past week plus any other date, in one row */}
+      {/* Date — stepper: All · ◀ · day (tap = calendar) · ▶ · 📅. No scroll. */}
       <Text style={s.groupLabel}>Date</Text>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={s.dayRow}
-      >
-        <DayPill label="All dates" on={!date} onPress={() => setDate(null)} />
-        {week.map((w) => (
-          <DayPill
-            key={w.key}
-            label={w.label}
-            on={dateKey === w.key}
-            onPress={() => setDate(w.d)}
-          />
-        ))}
-        <Pressable
-          style={[s.pickPill, dateIsOther && s.pickPillOn]}
-          onPress={() => setShowPicker(true)}
-        >
-          <Text style={[s.pickPillLabel, dateIsOther && s.dayPillTextOn]}>
-            {dateIsOther && date ? ddmmyyyy(date) : "Pick date"}
-          </Text>
-          <Text style={s.dateChevron}>▾</Text>
+      <View style={s.dateBar}>
+        <Pressable style={[s.allChip, !date && s.allChipOn]} onPress={() => setDate(null)}>
+          <Text style={[s.allChipTxt, !date && s.chipTxtOn]}>All</Text>
         </Pressable>
-      </ScrollView>
+        <Pressable style={s.stepArrow} hitSlop={8} onPress={() => stepDay(-1)}>
+          <Text style={s.stepArrowTxt}>‹</Text>
+        </Pressable>
+        <Pressable style={s.stepCenter} onPress={() => setShowPicker(true)}>
+          <Text style={s.stepCenterTxt} numberOfLines={1}>
+            {date ? dateLabel(date) : "All dates"}
+          </Text>
+        </Pressable>
+        <Pressable
+          style={s.stepArrow}
+          hitSlop={8}
+          disabled={!date || atToday}
+          onPress={() => stepDay(1)}
+        >
+          <Text style={[s.stepArrowTxt, (!date || atToday) && s.stepArrowOff]}>›</Text>
+        </Pressable>
+        <Pressable style={s.calBtn} onPress={() => setShowPicker(true)}>
+          <Text style={s.calIcon}>📅</Text>
+        </Pressable>
+      </View>
       {showPicker && (
         <DateTimePicker
           value={date ?? new Date()}
@@ -183,24 +175,21 @@ export default function Records() {
         </Pressable>
       )}
 
-      {/* Filter chips */}
+      {/* Filters — Pay + Report on their own wrapping rows, never clipped */}
       <View style={s.sectionDivider} />
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={s.chipsRow}
-      >
-        <Text style={s.chipLabel}>Pay</Text>
+      <View style={s.filterRow}>
+        <Text style={s.filterLabel}>Pay</Text>
         <Chip on={paidStatus === ""}     onPress={() => setPaidStatus("")}>All</Chip>
         <Chip on={paidStatus === "paid"} onPress={() => setPaidStatus("paid")}>Paid</Chip>
         <Chip on={paidStatus === "due"}  onPress={() => setPaidStatus("due")}>Has dues</Chip>
-        <View style={s.chipDivider} />
-        <Text style={s.chipLabel}>Report</Text>
-        <Chip on={reportStatus === ""}         onPress={() => setReportStatus("")}>All</Chip>
-        <Chip on={reportStatus === "pending"}  onPress={() => setReportStatus("pending")}>Pending</Chip>
-        <Chip on={reportStatus === "ready"}    onPress={() => setReportStatus("ready")}>Ready</Chip>
-        <Chip on={reportStatus === "sent"}     onPress={() => setReportStatus("sent")}>Sent</Chip>
-      </ScrollView>
+      </View>
+      <View style={s.filterRow}>
+        <Text style={s.filterLabel}>Report</Text>
+        <Chip on={reportStatus === ""}        onPress={() => setReportStatus("")}>All</Chip>
+        <Chip on={reportStatus === "pending"} onPress={() => setReportStatus("pending")}>Pending</Chip>
+        <Chip on={reportStatus === "ready"}   onPress={() => setReportStatus("ready")}>Ready</Chip>
+        <Chip on={reportStatus === "sent"}    onPress={() => setReportStatus("sent")}>Sent</Chip>
+      </View>
 
       {/* List */}
       <FlatList
@@ -318,23 +307,6 @@ function MissingToday({ missing, label }: { missing: number[]; label: string }) 
   );
 }
 
-// ── Day pill ───────────────────────────────────────────────────────────
-
-function DayPill({
-  label, on, onPress,
-}: { label: string; on: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [s.dayPill, on && s.dayPillOn, pressed && { opacity: 0.7 }]}
-    >
-      {/* No numberOfLines: inside a horizontal ScrollView it measures the text
-          at 0 width and blanks the pill. Labels are short, so they never wrap. */}
-      <Text style={[s.dayPillLabel, on && s.dayPillTextOn]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 // ── Styles ─────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
@@ -375,43 +347,41 @@ const s = StyleSheet.create({
     textTransform: "uppercase", letterSpacing: 1.2,
     paddingHorizontal: spacing.lg, marginBottom: 6,
   },
-  dayRow: {
+  // Date stepper row — fixed layout, no horizontal scroll → nothing clipped.
+  dateBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
   },
-  // Mirrors the working Chip component (fixed height + centered) so the labels
-  // render reliably inside the horizontal ScrollView.
-  dayPill: {
-    height: 34,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    backgroundColor: colors.cardalt,
-    borderWidth: 1,
-    borderColor: colors.border2,
-    alignItems: "center",
-    justifyContent: "center",
+  allChip: {
+    height: 34, paddingHorizontal: 14, borderRadius: 999,
+    backgroundColor: colors.cardalt, borderWidth: 1, borderColor: colors.border2,
+    alignItems: "center", justifyContent: "center",
   },
-  dayPillOn:     { backgroundColor: colors.accentSoft, borderColor: "transparent" },
-  dayPillLabel:  { fontSize: 13, color: colors.paper2 },
-  dayPillTextOn: { color: colors.accent2, fontWeight: "600" },
-
-  pickPill: {
-    height: 34,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    backgroundColor: colors.cardalt,
-    borderWidth: 1,
-    borderColor: colors.border2,
+  allChipOn:  { backgroundColor: colors.accentSoft, borderColor: "transparent" },
+  allChipTxt: { fontSize: 13, color: colors.paper2 },
+  chipTxtOn:  { color: colors.accent2, fontWeight: "600" },
+  stepArrow: {
+    width: 34, height: 34, borderRadius: 999,
+    backgroundColor: colors.cardalt, borderWidth: 1, borderColor: colors.border2,
+    alignItems: "center", justifyContent: "center",
   },
-  pickPillOn:    { borderColor: colors.accent },
-  pickPillLabel: { fontSize: 13, color: colors.paper2 },
+  stepArrowTxt: { color: colors.accent, fontSize: 20, fontWeight: "700", lineHeight: 22 },
+  stepArrowOff: { color: colors.border2 },
+  stepCenter: {
+    flex: 1, height: 34, borderRadius: 999, paddingHorizontal: 10,
+    backgroundColor: colors.cardalt, borderWidth: 1, borderColor: colors.border2,
+    alignItems: "center", justifyContent: "center",
+  },
+  stepCenterTxt: { fontSize: 13, color: colors.paper, fontWeight: "500" },
+  calBtn: {
+    width: 34, height: 34, borderRadius: 999,
+    backgroundColor: colors.cardalt, borderWidth: 1, borderColor: colors.border2,
+    alignItems: "center", justifyContent: "center",
+  },
+  calIcon: { fontSize: 15 },
 
   sectionDivider: {
     height: StyleSheet.hairlineWidth,
@@ -437,27 +407,22 @@ const s = StyleSheet.create({
     fontSize: 13, marginTop: 2, fontWeight: "600", fontVariant: ["tabular-nums"],
   },
 
-  dateChevron:  { color: colors.paperMute, fontSize: 12 },
-
   doneBtn: { alignSelf: "flex-end", paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   doneText: { color: colors.accent, fontSize: 14, fontWeight: "600" },
 
-  chipsRow: {
+  // Pay / Report filters — wrap to the next line instead of clipping.
+  filterRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.sm,
-    gap: 6,
-    alignItems: "center",
   },
-  chipLabel: {
+  filterLabel: {
     color: colors.paperMute, fontSize: 10.5,
     textTransform: "uppercase", letterSpacing: 1.2,
     marginRight: 6,
-  },
-  chipDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 18,
-    backgroundColor: colors.border2,
-    marginHorizontal: 8,
   },
 
   row: {
@@ -485,6 +450,19 @@ function ddmmyyyy(d: Date): string {
   const day = String(d.getDate()).padStart(2, "0");
   const m   = String(d.getMonth() + 1).padStart(2, "0");
   return `${day}/${m}/${d.getFullYear()}`;
+}
+function startOfDay(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+function dateLabel(d: Date): string {
+  const today = ddmmyyyy(new Date());
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const dm = d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  if (ddmmyyyy(d) === today)        return `Today, ${dm}`;
+  if (ddmmyyyy(d) === ddmmyyyy(y))  return `Yesterday, ${dm}`;
+  return d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
 }
 
 // Numeric serial for descending sort; non-numeric serials sink to the bottom.
