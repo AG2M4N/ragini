@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +19,7 @@ import { colors, monoFamily, serifFamily, spacing } from "@/theme";
 import type { RootStackParamList } from "@/navigation/types";
 
 const REFRESH_MS = 30_000;
+const WINDOW = 7; // candles shown at once
 
 export default function Dashboard() {
   const auth = useAuth();
@@ -31,15 +32,12 @@ export default function Dashboard() {
     queryFn:  () => statsClient.get(),
     refetchInterval: REFRESH_MS,
   });
-
   const recentQ = useQuery({
     queryKey: ["records", "recent"],
     queryFn:  () => recordsClient.list({ limit: 8 }),
     refetchInterval: REFRESH_MS,
   });
-
-  // Only the unpaid records (small set), so we can total dues by day/month on
-  // the device without a dedicated server endpoint.
+  // Only the unpaid records (small set) → total dues per day / month on-device.
   const dueQ = useQuery({
     queryKey: ["records", "due-all"],
     queryFn:  () => recordsClient.list({ paid_status: "due", limit: 500 }),
@@ -49,26 +47,50 @@ export default function Dashboard() {
   const s = statsQ.data;
   const refreshing = statsQ.isFetching || recentQ.isFetching || dueQ.isFetching;
   const pendingReview = (s?.reports_pending ?? 0) + (s?.reports_mismatch ?? 0) + (s?.reports_stuck ?? 0);
+  const dueRecords = dueQ.data?.records ?? [];
 
-  // This-month revenue from the daily series (already payable, after discount).
   const series: RevenuePoint[] = s?.revenue_series ?? [];
-  const ymISO  = monthKeyISO(new Date());
-  const monthRevenue  = series.filter((p) => p.date.startsWith(ymISO)).reduce((a, p) => a + p.revenue, 0);
-  const monthBookings = series.filter((p) => p.date.startsWith(ymISO)).reduce((a, p) => a + p.bookings, 0);
+  const lastIdx = series.length - 1;
 
-  // Outstanding split by day / month from the unpaid records.
-  const todayStr = ddmmyyyy(new Date());
-  const mmYYYY   = todayStr.slice(3); // "mm/yyyy"
-  let dayDue = 0, dayCount = 0, monthDue = 0, monthCount = 0;
-  for (const r of dueQ.data?.records ?? []) {
-    if (!r.date) continue;
-    if (r.date === todayStr) { dayDue += r.balance; dayCount++; }
-    if (r.date.slice(3) === mmYYYY) { monthDue += r.balance; monthCount++; }
+  // Candle selection + browse window.
+  const [selIdx, setSelIdx] = useState<number | null>(null);   // null = today
+  const [winStart, setWinStart] = useState<number | null>(null); // null = latest
+  const sel = series.length
+    ? (selIdx == null ? lastIdx : Math.min(Math.max(selIdx, 0), lastIdx))
+    : -1;
+  const lastStart = Math.max(0, series.length - WINDOW);
+  const start = winStart == null ? lastStart : Math.min(Math.max(winStart, 0), lastStart);
+
+  const selPoint = sel >= 0 ? series[sel] : undefined;
+  const isToday = sel === lastIdx;
+  const selISO = selPoint?.date;
+  const selRevenue = selPoint?.revenue ?? 0;
+  const selRecords = selPoint?.bookings ?? 0;
+
+  // Outstanding for the SELECTED day (changes with the candle).
+  let selDue = 0, selDueCount = 0;
+  if (selISO) {
+    for (const r of dueRecords) {
+      if (r.date && ddmmyyyyToISO(r.date) === selISO) { selDue += r.balance; selDueCount++; }
+    }
   }
 
-  function refresh() {
-    statsQ.refetch(); recentQ.refetch(); dueQ.refetch();
+  // This-month stats (all derived on-device — no server change).
+  const ymISO = monthKeyISO(new Date());
+  const monthPts = series.filter((p) => p.date.startsWith(ymISO));
+  const monthRevenue  = monthPts.reduce((a, p) => a + p.revenue, 0);
+  const monthBookings = monthPts.reduce((a, p) => a + p.bookings, 0);
+  const mmYYYY = ddmmyyyy(new Date()).slice(3);
+  let monthDue = 0, monthDueCount = 0;
+  for (const r of dueRecords) {
+    if (r.date && r.date.slice(3) === mmYYYY) { monthDue += r.balance; monthDueCount++; }
   }
+  const monthCollected = Math.max(0, monthRevenue - monthDue);
+  const monthRate = monthRevenue > 0 ? monthCollected / monthRevenue : 0;
+  const monthAvg  = monthBookings > 0 ? Math.round(monthRevenue / monthBookings) : 0;
+
+  function refresh() { statsQ.refetch(); recentQ.refetch(); dueQ.refetch(); }
+  function backToToday() { setSelIdx(null); setWinStart(null); }
 
   return (
     <Screen
@@ -78,56 +100,45 @@ export default function Dashboard() {
       onRefresh={refresh}
       onMenu={isOwner ? () => setShowMenu(true) : undefined}
     >
-      {/* Hero — scrub the bars to see any day's revenue */}
+      {/* Hero — revenue for the selected day + tap-to-pick candle chart */}
       <Card>
-        <RevenueScrubber series={series} reportsSentToday={s?.reports_sent_today ?? 0} />
+        <View style={styles.heroHead}>
+          <Text style={styles.heroLabel}>
+            {isToday ? "Today's revenue" : fmtDay(selISO)}
+          </Text>
+          {!isToday && (
+            <Pressable onPress={backToToday} hitSlop={8}>
+              <Text style={styles.todayLink}>Today ›</Text>
+            </Pressable>
+          )}
+        </View>
+        <Text style={styles.hero}>
+          <Text style={styles.heroRupee}>₹</Text>
+          {selRevenue.toLocaleString("en-IN")}
+        </Text>
+        {series.length >= 2 && (
+          <CandleChart
+            series={series}
+            start={start}
+            sel={sel}
+            onPage={setWinStart}
+            onSelect={setSelIdx}
+          />
+        )}
       </Card>
 
-      {/* KPIs */}
+      {/* Selected-day figures — change with the candle */}
       <View style={styles.row}>
         <StatTile
-          label="Total revenue"
-          value={`₹${rupeeShortNum(monthRevenue)}`}
-          hint={`this month · ${monthBookings} bills`}
+          label="Outstanding"
+          value={`₹${selDue.toLocaleString("en-IN")}`}
+          hint={`${isToday ? "today" : "that day"} · ${selDueCount} record${selDueCount === 1 ? "" : "s"}`}
+          tone={selDue > 0 ? "bad" : "good"}
         />
         <StatTile
           label="Total records"
-          value={(s?.today_records ?? 0).toLocaleString("en-IN")}
-          hint="today"
-        />
-      </View>
-      <View style={styles.row}>
-        <StatTile
-          label="Outstanding"
-          value={`₹${dayDue.toLocaleString("en-IN")}`}
-          hint={`today · ${dayCount} record${dayCount === 1 ? "" : "s"}`}
-          tone={dayDue > 0 ? "bad" : "good"}
-        />
-        <StatTile
-          label="Collected"
-          value={`₹${rupeeShortNum(s?.total_collected ?? 0)}`}
-          hint="received so far"
-        />
-      </View>
-      <View style={styles.row}>
-        <StatTile
-          label="Collection rate"
-          value={`${Math.round((s?.collection_rate ?? 0) * 100)}%`}
-          hint="collected ÷ payable"
-          tone={s && s.collection_rate < 0.75 ? "warn" : "good"}
-        />
-        <StatTile
-          label="Avg bill"
-          value={`₹${rupeeShortNum(Math.round(s?.avg_bill_value ?? 0))}`}
-          hint="payable / bill"
-        />
-      </View>
-      {/* Month outstanding — kept at the bottom as a lower-priority summary */}
-      <View style={styles.row}>
-        <StatTile
-          label="Outstanding"
-          value={`₹${monthDue.toLocaleString("en-IN")}`}
-          hint={`this month · ${monthCount} record${monthCount === 1 ? "" : "s"}`}
+          value={selRecords.toLocaleString("en-IN")}
+          hint={isToday ? "today" : "that day"}
         />
       </View>
 
@@ -176,18 +187,14 @@ export default function Dashboard() {
           >
             <Avatar name={r.patient_name} size={32} />
             <View style={{ flex: 1, minWidth: 0, marginLeft: spacing.sm }}>
-              <Text style={styles.recentName} numberOfLines={1}>
-                {r.patient_name || "—"}
-              </Text>
+              <Text style={styles.recentName} numberOfLines={1}>{r.patient_name || "—"}</Text>
               <Text style={styles.recentMeta} numberOfLines={1}>
                 <Text style={{ fontFamily: monoFamily }}>{r.patient_id}</Text>
                 {"  ·  "}{r.date} · {relativeTime(r.updated_at)}
               </Text>
             </View>
             <View style={{ alignItems: "flex-end", gap: 4 }}>
-              <Text style={styles.recentAmount}>
-                ₹{(r.total_charged ?? 0).toLocaleString("en-IN")}
-              </Text>
+              <Text style={styles.recentAmount}>₹{(r.total_charged ?? 0).toLocaleString("en-IN")}</Text>
               {r.report_sent
                 ? <Badge tone="info" dot>Sent</Badge>
                 : r.report_ready
@@ -198,104 +205,96 @@ export default function Dashboard() {
         ))}
       </Card>
 
-      {isOwner && (
-        <OwnerMenu visible={showMenu} onClose={() => setShowMenu(false)} />
-      )}
+      {/* Month stats — the lower-priority summary stack */}
+      <Text style={styles.sectionLabel}>Stats · this month</Text>
+      <View style={styles.row}>
+        <StatTile label="Total revenue" value={`₹${rupeeShortNum(monthRevenue)}`} hint={`${monthBookings} bills`} />
+        <StatTile label="Collected" value={`₹${rupeeShortNum(monthCollected)}`} hint="received" />
+      </View>
+      <View style={styles.row}>
+        <StatTile
+          label="Outstanding"
+          value={`₹${monthDue.toLocaleString("en-IN")}`}
+          hint={`${monthDueCount} record${monthDueCount === 1 ? "" : "s"}`}
+          tone={monthDue > 0 ? "bad" : "good"}
+        />
+        <StatTile
+          label="Collection rate"
+          value={`${Math.round(monthRate * 100)}%`}
+          hint="collected ÷ payable"
+          tone={monthRate < 0.75 ? "warn" : "good"}
+        />
+      </View>
+      <View style={styles.row}>
+        <StatTile label="Avg bill" value={`₹${rupeeShortNum(monthAvg)}`} hint="payable / bill" />
+        <View style={{ flex: 1 }} />
+      </View>
+
+      {isOwner && <OwnerMenu visible={showMenu} onClose={() => setShowMenu(false)} />}
     </Screen>
   );
 }
 
-// ── Revenue hero with a draggable day scrubber ───────────────────────────
-// Slide a finger across the bars to select any day in the 30-day series; the
-// big number, label and bookings update to that day.
+// ── Candle chart: 7 bars at a time, arrows to page, tap to select ─────────
 
-function RevenueScrubber({
-  series, reportsSentToday,
-}: { series: RevenuePoint[]; reportsSentToday: number }) {
-  const [selIdx, setSelIdx] = useState<number | null>(null); // null = follow today
-  const widthRef = useRef(0);
-  const lenRef = useRef(series.length);
-  lenRef.current = series.length;
-
-  function pick(x: number) {
-    const w = widthRef.current, n = lenRef.current;
-    if (w <= 0 || n <= 0) return;
-    setSelIdx(Math.max(0, Math.min(n - 1, Math.floor((x / w) * n))));
-  }
-
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (e) => pick(e.nativeEvent.locationX),
-      onPanResponderMove:  (e) => pick(e.nativeEvent.locationX),
-    }),
-  ).current;
-
-  if (series.length === 0) {
-    return (
-      <>
-        <Text style={styles.heroLabel}>Today's revenue</Text>
-        <Text style={styles.hero}><Text style={styles.heroRupee}>₹</Text>0</Text>
-      </>
-    );
-  }
-
-  const lastIdx = series.length - 1;
-  const idx = selIdx == null ? lastIdx : Math.min(selIdx, lastIdx);
-  const point = series[idx];
-  const isToday = idx === lastIdx;
-  const max = Math.max(1, ...series.map((p) => p.revenue));
+function CandleChart({
+  series, start, sel, onPage, onSelect,
+}: {
+  series: RevenuePoint[];
+  start: number;
+  sel: number;
+  onPage: (start: number) => void;
+  onSelect: (i: number) => void;
+}) {
+  const view = series.slice(start, start + WINDOW);
+  const max = Math.max(1, ...view.map((p) => p.revenue));
+  const lastStart = Math.max(0, series.length - WINDOW);
+  const canPrev = start > 0;
+  const canNext = start < lastStart;
 
   return (
-    <>
-      <Text style={styles.heroLabel}>
-        {isToday ? "Today's revenue" : fmtDay(point.date)}
-      </Text>
-      <Text style={styles.hero}>
-        <Text style={styles.heroRupee}>₹</Text>
-        {(point.revenue ?? 0).toLocaleString("en-IN")}
-      </Text>
-      <View style={styles.heroSubRow}>
-        <Text style={styles.heroSub}>{point.bookings} bookings</Text>
-        {isToday && (
-          <>
-            <Text style={styles.heroDot}>·</Text>
-            <Text style={styles.heroSub}>{reportsSentToday} reports sent</Text>
-          </>
-        )}
+    <View style={styles.candleWrap}>
+      <Pressable
+        disabled={!canPrev}
+        hitSlop={10}
+        onPress={() => onPage(Math.max(0, start - WINDOW))}
+        style={styles.candleArrowBtn}
+      >
+        <Text style={[styles.candleArrow, !canPrev && styles.candleArrowOff]}>‹</Text>
+      </Pressable>
+
+      <View style={styles.candleRow}>
+        {view.map((p, i) => {
+          const gi = start + i;
+          const on = gi === sel;
+          return (
+            <Pressable key={p.date} onPress={() => onSelect(gi)} style={styles.candleCol}>
+              <View style={styles.candleBarArea}>
+                <View
+                  style={{
+                    width: 9,
+                    height: Math.max(3, (p.revenue / max) * 62),
+                    borderRadius: 2,
+                    backgroundColor: colors.accent,
+                    opacity: on ? 1 : 0.35,
+                  }}
+                />
+              </View>
+              <Text style={[styles.candleDay, on && styles.candleDayOn]}>{dayNum(p.date)}</Text>
+            </Pressable>
+          );
+        })}
       </View>
 
-      {series.length >= 2 && (
-        <View
-          {...pan.panHandlers}
-          onLayout={(e) => { widthRef.current = e.nativeEvent.layout.width; }}
-          style={styles.scrubArea}
-        >
-          <View style={styles.bars}>
-            {series.map((p, i) => (
-              <View
-                key={p.date}
-                style={{
-                  flex: 1,
-                  height: Math.max(2, (p.revenue / max) * 34),
-                  backgroundColor: colors.accent,
-                  opacity: i === idx ? 1 : 0.3,
-                  borderRadius: 1,
-                }}
-              />
-            ))}
-          </View>
-        </View>
-      )}
-      {series.length >= 2 && (
-        isToday
-          ? <Text style={styles.scrubHint}>slide over the bars to see earlier days</Text>
-          : <Pressable onPress={() => setSelIdx(null)} hitSlop={8}>
-              <Text style={styles.scrubReset}>‹ back to today</Text>
-            </Pressable>
-      )}
-    </>
+      <Pressable
+        disabled={!canNext}
+        hitSlop={10}
+        onPress={() => onPage(Math.min(lastStart, start + WINDOW))}
+        style={styles.candleArrowBtn}
+      >
+        <Text style={[styles.candleArrow, !canNext && styles.candleArrowOff]}>›</Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -305,93 +304,72 @@ function firstName(s?: string | null) {
   if (!s) return "";
   return s.replace(/^(Mr\.|Mrs\.|Smt\.|Mst\.|Ms\.|Dr\.)\s*/i, "").split(" ")[0];
 }
-
 function rupeeShortNum(amount: number): string {
   if (Math.abs(amount) >= 100000) return `${(amount / 100000).toFixed(1)}L`;
   return amount.toLocaleString("en-IN");
 }
-
 function todayLabel(): string {
   const d = new Date();
   const day = d.toLocaleDateString("en-GB", { weekday: "long" });
   const date = d.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
   return `Today, ${day} ${date}`;
 }
-
-// Records carry dd/mm/yyyy dates; the revenue series carries ISO yyyy-mm.
 function ddmmyyyy(d: Date): string {
   const day = String(d.getDate()).padStart(2, "0");
   const m   = String(d.getMonth() + 1).padStart(2, "0");
   return `${day}/${m}/${d.getFullYear()}`;
 }
+function ddmmyyyyToISO(s: string): string {
+  const [d, m, y] = s.split("/");
+  return `${y}-${m}-${d}`;
+}
 function monthKeyISO(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
-function fmtDay(iso: string): string {
+function fmtDay(iso?: string): string {
+  if (!iso) return "Revenue";
   const [y, m, d] = iso.split("-").map(Number);
   const dt = new Date(y, (m || 1) - 1, d || 1);
   return dt.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+}
+function dayNum(iso: string): string {
+  return String(parseInt(iso.split("-")[2] || "0", 10));
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: spacing.sm },
   sectionLabel: {
-    color: colors.paperMute,
-    fontSize: 11,
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-    marginTop: spacing.sm,
-    marginBottom: -spacing.xs,
+    color: colors.paperMute, fontSize: 11, letterSpacing: 1.2,
+    textTransform: "uppercase", marginTop: spacing.sm, marginBottom: -spacing.xs,
   },
 
   // Hero
-  heroLabel: {
-    color: colors.paperMute, fontSize: 11,
-    letterSpacing: 1.2, textTransform: "uppercase",
-  },
+  heroHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  heroLabel: { color: colors.paperMute, fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase" },
+  todayLink: { color: colors.accent, fontSize: 12, fontWeight: "600" },
   hero: {
-    fontFamily: serifFamily,
-    fontSize: 48, color: colors.paper,
-    letterSpacing: -1.2,
-    lineHeight: 56,
-    marginTop: 6,
-    fontVariant: ["tabular-nums"],
+    fontFamily: serifFamily, fontSize: 48, color: colors.paper,
+    letterSpacing: -1.2, lineHeight: 56, marginTop: 6, fontVariant: ["tabular-nums"],
   },
   heroRupee: { color: colors.paperMute, fontSize: 30 },
-  heroSubRow: { flexDirection: "row", marginTop: 10, gap: 8, alignItems: "center" },
-  heroSub:    { color: colors.paperDim, fontSize: 12 },
-  heroDot:    { color: colors.paperMute, fontSize: 12 },
 
-  // 30-day revenue bars + scrubber
-  scrubArea: { marginTop: spacing.md, paddingVertical: 8 },
-  bars: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    height: 34,
-    gap: 1.5,
-  },
-  scrubHint: {
-    color: colors.paperMute, fontSize: 10,
-    textAlign: "center", marginTop: 6, letterSpacing: 0.4,
-  },
-  scrubReset: {
-    color: colors.accent, fontSize: 11.5,
-    textAlign: "center", marginTop: 6,
-  },
+  // Candle chart
+  candleWrap: { flexDirection: "row", alignItems: "center", marginTop: spacing.md },
+  candleArrowBtn: { width: 28, alignItems: "center", justifyContent: "center" },
+  candleArrow: { color: colors.accent, fontSize: 24, fontWeight: "600" },
+  candleArrowOff: { color: colors.border2 },
+  candleRow: { flex: 1, flexDirection: "row", alignItems: "flex-end" },
+  candleCol: { flex: 1, alignItems: "center" },
+  candleBarArea: { height: 64, justifyContent: "flex-end" },
+  candleDay: { color: colors.paperMute, fontSize: 11, marginTop: 5, fontVariant: ["tabular-nums"] },
+  candleDayOn: { color: colors.accent, fontWeight: "700" },
 
-  // Recent activity rows
-  recentRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: spacing.md,
-  },
+  // Recent activity
+  recentRow: { flexDirection: "row", alignItems: "center", padding: spacing.md },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   recentName: { color: colors.paper, fontSize: 14, fontWeight: "500" },
   recentMeta: { color: colors.paperMute, fontSize: 11, marginTop: 2 },
-  recentAmount: {
-    color: colors.paper, fontSize: 13,
-    fontVariant: ["tabular-nums"],
-  },
+  recentAmount: { color: colors.paper, fontSize: 13, fontVariant: ["tabular-nums"] },
 
   dim: { color: colors.paperDim, fontSize: 13 },
 });

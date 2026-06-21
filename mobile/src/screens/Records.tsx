@@ -93,16 +93,21 @@ export default function Records() {
   }, [q.data, date]);
   const total = q.data?.pages[0]?.total ?? 0;
 
-  // Always-today query (independent of the date filter) to flag missing serials.
-  const todayStr = ddmmyyyy(new Date());
-  const todayQ = useQuery({
-    queryKey: ["records", "today-serials", todayStr],
-    queryFn:  () => recordsClient.list({ date: todayStr, limit: 500 }),
+  // Missing-serial check for the SELECTED day (or today when "All dates").
+  // Uses its own query so pay/report filters don't change the serial set.
+  const missDate    = date ?? new Date();
+  const missDateStr = ddmmyyyy(missDate);
+  const missLabel   = missDateStr === ddmmyyyy(new Date())
+    ? "today"
+    : missDate.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  const missQ = useQuery({
+    queryKey: ["records", "serials", missDateStr],
+    queryFn:  () => recordsClient.list({ date: missDateStr, limit: 500 }),
     refetchInterval: 5000,
   });
   const missing = useMemo(
-    () => computeMissingSerials(todayQ.data?.records ?? []),
-    [todayQ.data],
+    () => computeMissingSerials(missQ.data?.records ?? []),
+    [missQ.data],
   );
 
   return (
@@ -117,8 +122,8 @@ export default function Records() {
         <Text style={s.title}>Records</Text>
       </View>
 
-      {/* Missing serials for today */}
-      {!todayQ.isLoading && <MissingToday missing={missing} />}
+      {/* Missing serials for the selected day */}
+      {!missQ.isLoading && <MissingToday missing={missing} label={missLabel} />}
 
       {/* Search */}
       <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.sm }}>
@@ -292,14 +297,14 @@ function RecordRow({ r, onPress }: { r: RecordSummary; onPress: () => void }) {
 
 // ── Missing-serials banner ─────────────────────────────────────────────
 
-function MissingToday({ missing }: { missing: number[] }) {
+function MissingToday({ missing, label }: { missing: number[]; label: string }) {
   const none = missing.length === 0;
   const shown = missing.slice(0, 20);
   const extra = missing.length - shown.length;
   return (
     <View style={[s.missCard, { borderColor: none ? colors.border : colors.bad }]}>
       <Text style={s.missLabel}>
-        Missing serials · today{none ? "" : ` (${missing.length})`}
+        Missing serials · {label}{none ? "" : ` (${missing.length})`}
       </Text>
       <Text
         style={[s.missValue, { color: none ? colors.paperMute : colors.bad }]}
@@ -377,32 +382,36 @@ const s = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
   },
+  // Mirrors the working Chip component (fixed height + centered) so the labels
+  // render reliably inside the horizontal ScrollView.
   dayPill: {
-    justifyContent: "center",
+    height: 34,
     paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 18,
+    borderRadius: 999,
     backgroundColor: colors.cardalt,
     borderWidth: 1,
     borderColor: colors.border2,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  dayPillOn:     { backgroundColor: "rgba(230, 166, 72, 0.13)", borderColor: "transparent" },
-  dayPillLabel:  { color: colors.paper, fontSize: 13, fontWeight: "500" },
-  dayPillTextOn: { color: colors.accent },
+  dayPillOn:     { backgroundColor: colors.accentSoft, borderColor: "transparent" },
+  dayPillLabel:  { fontSize: 13, color: colors.paper2 },
+  dayPillTextOn: { color: colors.accent2, fontWeight: "600" },
 
   pickPill: {
+    height: 34,
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: 6,
     paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 18,
+    borderRadius: 999,
     backgroundColor: colors.cardalt,
     borderWidth: 1,
     borderColor: colors.border2,
   },
   pickPillOn:    { borderColor: colors.accent },
-  pickPillLabel: { color: colors.paper, fontSize: 12.5, fontWeight: "500" },
+  pickPillLabel: { fontSize: 13, color: colors.paper2 },
 
   sectionDivider: {
     height: StyleSheet.hairlineWidth,
