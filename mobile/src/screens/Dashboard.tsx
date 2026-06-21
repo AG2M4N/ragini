@@ -142,6 +142,31 @@ export default function Dashboard() {
         />
       </View>
 
+      {/* Month stats — placed above "Needs attention" per request */}
+      <Text style={styles.sectionLabel}>Stats · this month</Text>
+      <View style={styles.row}>
+        <StatTile label="Total revenue" value={`₹${rupeeShortNum(monthRevenue)}`} hint={`${monthBookings} bills`} />
+        <StatTile label="Collected" value={`₹${rupeeShortNum(monthCollected)}`} hint="received" />
+      </View>
+      <View style={styles.row}>
+        <StatTile
+          label="Outstanding"
+          value={`₹${monthDue.toLocaleString("en-IN")}`}
+          hint={`${monthDueCount} record${monthDueCount === 1 ? "" : "s"}`}
+          tone={monthDue > 0 ? "bad" : "good"}
+        />
+        <StatTile
+          label="Collection rate"
+          value={`${Math.round(monthRate * 100)}%`}
+          hint="collected ÷ payable"
+          tone={monthRate < 0.75 ? "warn" : "good"}
+        />
+      </View>
+      <View style={styles.row}>
+        <StatTile label="Avg bill" value={`₹${rupeeShortNum(monthAvg)}`} hint="payable / bill" />
+        <View style={{ flex: 1 }} />
+      </View>
+
       {/* Action items */}
       <Text style={styles.sectionLabel}>Needs attention</Text>
       <View style={{ gap: spacing.sm }}>
@@ -204,31 +229,6 @@ export default function Dashboard() {
           </Pressable>
         ))}
       </Card>
-
-      {/* Month stats — the lower-priority summary stack */}
-      <Text style={styles.sectionLabel}>Stats · this month</Text>
-      <View style={styles.row}>
-        <StatTile label="Total revenue" value={`₹${rupeeShortNum(monthRevenue)}`} hint={`${monthBookings} bills`} />
-        <StatTile label="Collected" value={`₹${rupeeShortNum(monthCollected)}`} hint="received" />
-      </View>
-      <View style={styles.row}>
-        <StatTile
-          label="Outstanding"
-          value={`₹${monthDue.toLocaleString("en-IN")}`}
-          hint={`${monthDueCount} record${monthDueCount === 1 ? "" : "s"}`}
-          tone={monthDue > 0 ? "bad" : "good"}
-        />
-        <StatTile
-          label="Collection rate"
-          value={`${Math.round(monthRate * 100)}%`}
-          hint="collected ÷ payable"
-          tone={monthRate < 0.75 ? "warn" : "good"}
-        />
-      </View>
-      <View style={styles.row}>
-        <StatTile label="Avg bill" value={`₹${rupeeShortNum(monthAvg)}`} hint="payable / bill" />
-        <View style={{ flex: 1 }} />
-      </View>
 
       {isOwner && <OwnerMenu visible={showMenu} onClose={() => setShowMenu(false)} />}
     </Screen>
