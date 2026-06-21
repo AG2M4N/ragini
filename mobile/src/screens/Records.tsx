@@ -56,8 +56,7 @@ export default function Records() {
         d,
         key:   ddmmyyyy(d),
         label: i === 0 ? "Today" : i === 1 ? "Yesterday"
-                       : d.toLocaleDateString("en-IN", { weekday: "short" }),
-        sub:   d.toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
+                       : d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric" }),
       };
     });
   }, []);
@@ -142,12 +141,11 @@ export default function Records() {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={s.dayRow}
       >
-        <DayPill label="All" sub="dates" on={!date} onPress={() => setDate(null)} />
+        <DayPill label="All dates" on={!date} onPress={() => setDate(null)} />
         {week.map((w) => (
           <DayPill
             key={w.key}
             label={w.label}
-            sub={w.sub}
             on={dateKey === w.key}
             onPress={() => setDate(w.d)}
           />
@@ -296,14 +294,20 @@ function RecordRow({ r, onPress }: { r: RecordSummary; onPress: () => void }) {
 
 function MissingToday({ missing }: { missing: number[] }) {
   const none = missing.length === 0;
+  const shown = missing.slice(0, 20);
+  const extra = missing.length - shown.length;
   return (
     <View style={[s.missCard, { borderColor: none ? colors.border : colors.bad }]}>
-      <Text style={s.missLabel}>Missing serials · today</Text>
+      <Text style={s.missLabel}>
+        Missing serials · today{none ? "" : ` (${missing.length})`}
+      </Text>
       <Text
         style={[s.missValue, { color: none ? colors.paperMute : colors.bad }]}
         numberOfLines={2}
       >
-        {none ? "None — all serials accounted for ✓" : missing.join(",  ")}
+        {none
+          ? "None — all serials accounted for ✓"
+          : shown.join(",  ") + (extra > 0 ? `  +${extra} more` : "")}
       </Text>
     </View>
   );
@@ -312,15 +316,16 @@ function MissingToday({ missing }: { missing: number[] }) {
 // ── Day pill ───────────────────────────────────────────────────────────
 
 function DayPill({
-  label, sub, on, onPress,
-}: { label: string; sub?: string; on: boolean; onPress: () => void }) {
+  label, on, onPress,
+}: { label: string; on: boolean; onPress: () => void }) {
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [s.dayPill, on && s.dayPillOn, pressed && { opacity: 0.7 }]}
     >
-      <Text style={[s.dayPillLabel, on && s.dayPillTextOn]}>{label}</Text>
-      {sub ? <Text style={[s.dayPillSub, on && s.dayPillTextOn]}>{sub}</Text> : null}
+      <Text style={[s.dayPillLabel, on && s.dayPillTextOn]} numberOfLines={1}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -368,33 +373,30 @@ const s = StyleSheet.create({
   dayRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
+    gap: 8,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
   },
   dayPill: {
-    alignItems: "center",
     justifyContent: "center",
-    minWidth: 60,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 11,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 18,
     backgroundColor: colors.cardalt,
     borderWidth: 1,
     borderColor: colors.border2,
   },
   dayPillOn:     { backgroundColor: "rgba(230, 166, 72, 0.13)", borderColor: "transparent" },
-  dayPillLabel:  { color: colors.paper, fontSize: 12.5, fontWeight: "500" },
-  dayPillSub:    { color: colors.paperMute, fontSize: 10, marginTop: 1, fontVariant: ["tabular-nums"] },
+  dayPillLabel:  { color: colors.paper, fontSize: 13, fontWeight: "500" },
   dayPillTextOn: { color: colors.accent },
 
   pickPill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 11,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 18,
     backgroundColor: colors.cardalt,
     borderWidth: 1,
     borderColor: colors.border2,
@@ -482,16 +484,18 @@ function serialNum(r: RecordSummary): number {
   return Number.isFinite(n) ? n : -Infinity;
 }
 
-// Serials missing from TODAY's bookings. Normal serials and the special 3xxx
-// series are checked independently, so the jump from a normal serial to a 3xxx
-// one never flags the whole range between them.
+// Serials missing from TODAY's bookings. Each thousands-band (0–999, 1xxx,
+// 2xxx, 3xxx, 4xxx, …) is its own independent series, so the jump from one
+// band to another (e.g. 26 → 2001) never flags the whole range between them —
+// only true gaps WITHIN a band are reported.
 function computeMissingSerials(records: RecordSummary[]): number[] {
-  const normal: number[] = [];
-  const special: number[] = [];
+  const bands = new Map<number, number[]>();
   for (const r of records) {
     const sv = (r.serial_no ?? "").trim();
     if (!/^\d+$/.test(sv)) continue;            // ignore non-numeric serials
-    (/^3\d{3}$/.test(sv) ? special : normal).push(parseInt(sv, 10));
+    const n = parseInt(sv, 10);
+    const band = Math.floor(n / 1000);          // 25→0, 2001→2, 3001→3, 4500→4
+    (bands.get(band) ?? bands.set(band, []).get(band)!).push(n);
   }
   const gaps = (arr: number[]): number[] => {
     if (arr.length < 2) return [];
@@ -502,5 +506,7 @@ function computeMissingSerials(records: RecordSummary[]): number[] {
     }
     return out;
   };
-  return [...gaps(normal), ...gaps(special)].sort((a, b) => a - b);
+  const missing: number[] = [];
+  for (const arr of bands.values()) missing.push(...gaps(arr));
+  return missing.sort((a, b) => a - b);
 }
