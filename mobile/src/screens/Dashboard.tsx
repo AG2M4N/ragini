@@ -126,31 +126,33 @@ export default function Dashboard() {
         </Text>
       </View>
 
-      {/* Hero — revenue for the selected day + tap-to-pick candle chart */}
-      <Card>
-        <View style={styles.heroHead}>
-          <Text style={styles.heroLabel}>
-            {isToday ? "Today's revenue" : fmtDay(selISO)}
+      {/* Hero — revenue + candle chart. Owner only (no revenue for staff). */}
+      {isOwner && (
+        <Card>
+          <View style={styles.heroHead}>
+            <Text style={styles.heroLabel}>
+              {isToday ? "Today's revenue" : fmtDay(selISO)}
+            </Text>
+            {!isToday && (
+              <Pressable onPress={backToToday} hitSlop={8}>
+                <Text style={styles.todayLink}>Today ›</Text>
+              </Pressable>
+            )}
+          </View>
+          <Text style={styles.hero}>
+            <Text style={styles.heroRupee}>₹</Text>
+            {selRevenue.toLocaleString("en-IN")}
           </Text>
-          {!isToday && (
-            <Pressable onPress={backToToday} hitSlop={8}>
-              <Text style={styles.todayLink}>Today ›</Text>
-            </Pressable>
+          {series.length >= 2 && (
+            <CandleChart
+              series={series}
+              start={start}
+              sel={sel}
+              onSelect={selectIdx}
+            />
           )}
-        </View>
-        <Text style={styles.hero}>
-          <Text style={styles.heroRupee}>₹</Text>
-          {selRevenue.toLocaleString("en-IN")}
-        </Text>
-        {series.length >= 2 && (
-          <CandleChart
-            series={series}
-            start={start}
-            sel={sel}
-            onSelect={selectIdx}
-          />
-        )}
-      </Card>
+        </Card>
+      )}
 
       {/* Selected-day figures — change with the candle */}
       <View style={styles.row}>
