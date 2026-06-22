@@ -33,6 +33,7 @@ export interface RecordSummary {
   date: string | null;
   paid_status: string | null;
   total_charged: number;
+  discount?: number;          // payable = total_charged − discount
   balance: number;
   phone_number: string | null;
   whatsapp_flag: number;

@@ -263,7 +263,7 @@ function RecordRow({ r, onPress }: { r: RecordSummary; onPress: () => void }) {
       </View>
       <View style={{ alignItems: "flex-end", gap: 4, marginLeft: spacing.md }}>
         <Text style={s.rowAmount}>
-          ₹{(r.total_charged ?? 0).toLocaleString("en-IN")}
+          ₹{((r.total_charged ?? 0) - (r.discount ?? 0)).toLocaleString("en-IN")}
         </Text>
         {r.balance > 0 && (
           <Text style={s.rowDue}>Due ₹{r.balance.toLocaleString("en-IN")}</Text>

@@ -252,7 +252,7 @@ export default function Dashboard() {
                   </Text>
                 </View>
                 <View style={{ alignItems: "flex-end", gap: 4 }}>
-                  <Text style={styles.recentAmount}>₹{(r.total_charged ?? 0).toLocaleString("en-IN")}</Text>
+                  <Text style={styles.recentAmount}>₹{((r.total_charged ?? 0) - (r.discount ?? 0)).toLocaleString("en-IN")}</Text>
                   {r.report_sent
                     ? <Badge tone="info" dot>Sent</Badge>
                     : r.report_ready
