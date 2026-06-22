@@ -36,6 +36,7 @@ export default function Dashboard() {
     queryKey: ["records", "recent"],
     queryFn:  () => recordsClient.list({ limit: 8 }),
     refetchInterval: REFRESH_MS,
+    enabled: isOwner,   // recent activity is owner-only
   });
   // Only the unpaid records (small set) → total dues per day / month on-device.
   const dueQ = useQuery({
@@ -166,30 +167,34 @@ export default function Dashboard() {
         />
       </View>
 
-      {/* Month stats — placed above "Needs attention" per request */}
-      <Text style={styles.sectionLabel}>Stats · this month</Text>
-      <View style={styles.row}>
-        <StatTile label="Total revenue" value={`₹${rupeeShortNum(monthRevenue)}`} hint={`${monthBookings} bills`} />
-        <StatTile label="Collected" value={`₹${rupeeShortNum(monthCollected)}`} hint="received" />
-      </View>
-      <View style={styles.row}>
-        <StatTile
-          label="Outstanding"
-          value={`₹${monthDue.toLocaleString("en-IN")}`}
-          hint={`${monthDueCount} record${monthDueCount === 1 ? "" : "s"}`}
-          tone={monthDue > 0 ? "bad" : "good"}
-        />
-        <StatTile
-          label="Collection rate"
-          value={`${Math.round(monthRate * 100)}%`}
-          hint="collected ÷ payable"
-          tone={monthRate < 0.75 ? "warn" : "good"}
-        />
-      </View>
-      <View style={styles.row}>
-        <StatTile label="Avg bill" value={`₹${rupeeShortNum(monthAvg)}`} hint="payable / bill" />
-        <View style={{ flex: 1 }} />
-      </View>
+      {/* Month stats — owner only (hidden from staff) */}
+      {isOwner && (
+        <>
+          <Text style={styles.sectionLabel}>Stats · this month</Text>
+          <View style={styles.row}>
+            <StatTile label="Total revenue" value={`₹${rupeeShortNum(monthRevenue)}`} hint={`${monthBookings} bills`} />
+            <StatTile label="Collected" value={`₹${rupeeShortNum(monthCollected)}`} hint="received" />
+          </View>
+          <View style={styles.row}>
+            <StatTile
+              label="Outstanding"
+              value={`₹${monthDue.toLocaleString("en-IN")}`}
+              hint={`${monthDueCount} record${monthDueCount === 1 ? "" : "s"}`}
+              tone={monthDue > 0 ? "bad" : "good"}
+            />
+            <StatTile
+              label="Collection rate"
+              value={`${Math.round(monthRate * 100)}%`}
+              hint="collected ÷ payable"
+              tone={monthRate < 0.75 ? "warn" : "good"}
+            />
+          </View>
+          <View style={styles.row}>
+            <StatTile label="Avg bill" value={`₹${rupeeShortNum(monthAvg)}`} hint="payable / bill" />
+            <View style={{ flex: 1 }} />
+          </View>
+        </>
+      )}
 
       {/* Action items */}
       <Text style={styles.sectionLabel}>Needs attention</Text>
@@ -217,42 +222,46 @@ export default function Dashboard() {
         />
       </View>
 
-      {/* Recent activity */}
-      <Text style={styles.sectionLabel}>Recent activity</Text>
-      <Card flush>
-        {recentQ.isLoading && (
-          <Text style={[styles.dim, { padding: spacing.lg }]}>Loading…</Text>
-        )}
-        {recentQ.data && recentQ.data.records.length === 0 && (
-          <Text style={[styles.dim, { padding: spacing.lg, textAlign: "center" }]}>
-            No records yet.
-          </Text>
-        )}
-        {recentQ.data?.records.map((r: import("@ragini/shared").RecordSummary, i: number) => (
-          <Pressable
-            key={r.id}
-            onPress={() => nav.navigate("RecordDetail", { id: r.id })}
-            style={[styles.recentRow, i > 0 && styles.divider]}
-          >
-            <Avatar name={r.patient_name} size={32} />
-            <View style={{ flex: 1, minWidth: 0, marginLeft: spacing.sm }}>
-              <Text style={styles.recentName} numberOfLines={1}>{r.patient_name || "—"}</Text>
-              <Text style={styles.recentMeta} numberOfLines={1}>
-                <Text style={{ fontFamily: monoFamily }}>{r.patient_id}</Text>
-                {"  ·  "}{r.date} · {relativeTime(r.updated_at)}
+      {/* Recent activity — owner only (hidden from staff) */}
+      {isOwner && (
+        <>
+          <Text style={styles.sectionLabel}>Recent activity</Text>
+          <Card flush>
+            {recentQ.isLoading && (
+              <Text style={[styles.dim, { padding: spacing.lg }]}>Loading…</Text>
+            )}
+            {recentQ.data && recentQ.data.records.length === 0 && (
+              <Text style={[styles.dim, { padding: spacing.lg, textAlign: "center" }]}>
+                No records yet.
               </Text>
-            </View>
-            <View style={{ alignItems: "flex-end", gap: 4 }}>
-              <Text style={styles.recentAmount}>₹{(r.total_charged ?? 0).toLocaleString("en-IN")}</Text>
-              {r.report_sent
-                ? <Badge tone="info" dot>Sent</Badge>
-                : r.report_ready
-                  ? <Badge tone="accent" dot>Ready</Badge>
-                  : <Badge tone="neutral" dot>Pending</Badge>}
-            </View>
-          </Pressable>
-        ))}
-      </Card>
+            )}
+            {recentQ.data?.records.map((r: import("@ragini/shared").RecordSummary, i: number) => (
+              <Pressable
+                key={r.id}
+                onPress={() => nav.navigate("RecordDetail", { id: r.id })}
+                style={[styles.recentRow, i > 0 && styles.divider]}
+              >
+                <Avatar name={r.patient_name} size={32} />
+                <View style={{ flex: 1, minWidth: 0, marginLeft: spacing.sm }}>
+                  <Text style={styles.recentName} numberOfLines={1}>{r.patient_name || "—"}</Text>
+                  <Text style={styles.recentMeta} numberOfLines={1}>
+                    <Text style={{ fontFamily: monoFamily }}>{r.patient_id}</Text>
+                    {"  ·  "}{r.date} · {relativeTime(r.updated_at)}
+                  </Text>
+                </View>
+                <View style={{ alignItems: "flex-end", gap: 4 }}>
+                  <Text style={styles.recentAmount}>₹{(r.total_charged ?? 0).toLocaleString("en-IN")}</Text>
+                  {r.report_sent
+                    ? <Badge tone="info" dot>Sent</Badge>
+                    : r.report_ready
+                      ? <Badge tone="accent" dot>Ready</Badge>
+                      : <Badge tone="neutral" dot>Pending</Badge>}
+                </View>
+              </Pressable>
+            ))}
+          </Card>
+        </>
+      )}
 
       {isOwner && <OwnerMenu visible={showMenu} onClose={() => setShowMenu(false)} />}
     </Screen>
