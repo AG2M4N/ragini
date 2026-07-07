@@ -1,0 +1,24 @@
+# Ragini Diagnostic — backend (server) dependencies
+# Install with: pip install -r requirements.txt
+
+fastapi>=0.111
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9          # FastAPI multipart form parsing (report upload)
+
+# Thermal bill rendering for the apps' Print/Share (server/thermal_render.py).
+# reportlab imports Pillow at load time, so Pillow is REQUIRED even though the
+# receipt contains no images.
+reportlab>=4.1
+Pillow>=10.3
+
+# Report branding overlay (server/overlay_script.py): stamps the six clinic PNGs
+# onto each incoming report to make the branded view/share/send copy. OCR
+# (pytesseract) is still NOT needed here — PDF text parsing stays on the agent.
+pymupdf>=1.24
+
+cryptography>=42.0               # Fernet record encryption + key derivation
+APScheduler>=3.10                # daily backups + pending-report retry
+requests>=2.31                   # forward bills to the printer agent
+python-jose[cryptography]>=3.3   # JWT
+passlib[bcrypt]>=1.7             # password hashing
+bcrypt>=4.0,<5.0

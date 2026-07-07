@@ -1,14 +1,16 @@
-# ── This .gitignore exists so EAS Build archives a CLEAN mobile project ──
-# It deliberately keeps ALL secrets and patient data (PHI) out of the upload.
+# ── Keeps ALL secrets and patient data (PHI) out of git and EAS builds ──
+# The published repo includes the backend CODE (server/, agent/) but never
+# config.json, *.db, *.salt, data/, or patient PDFs (see patterns below).
 
 # Dependencies (reinstalled on the build server)
 node_modules/
 
-# Server + agent + monitor are NOT needed for the mobile build — and hold
-# secrets/PHI (the monitor's config.json carries the Discord webhook URL).
-server/
-agent/
+# Monitor is not part of the published backend and its config.json carries a
+# Discord webhook URL — keep it out entirely.
 monitor/
+
+# Windows path artifact accidentally created on macOS (holds only junk).
+C:/
 
 # Secrets — never upload
 config.json

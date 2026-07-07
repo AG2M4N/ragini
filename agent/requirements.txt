@@ -1,0 +1,12 @@
+# Ragini Diagnostic — agent (reception PC) dependencies
+# Install with: pip install -r requirements.txt
+#
+# The remote-print listener (print_server.py) uses only the standard library,
+# so it needs nothing extra here.
+
+pymupdf>=1.24                    # read the booking-slip PDF text layer
+pytesseract>=0.3.10              # OCR fallback for broken-font / image slips
+Pillow>=10.3                     # image handling for OCR + reportlab
+reportlab>=4.1                   # render the 80 mm thermal receipt
+watchdog>=4.0                    # watch the booking / report / print folders
+requests>=2.31                   # send records + reports to the server
