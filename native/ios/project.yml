@@ -56,6 +56,21 @@ targets:
       - sdk: CoreFoundation.framework
       - sdk: SystemConfiguration.framework
 
+  # Drives the real app in the Simulator against the disposable test server
+  # (see UITests/SmokeTests.swift and the "Native · smoke test" workflow).
+  RaginiUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Ragini
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: in.ragini.mobile.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Ragini
+
 schemes:
   Ragini:
     build:
@@ -63,5 +78,9 @@ schemes:
         Ragini: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - RaginiUITests
     archive:
       config: Release

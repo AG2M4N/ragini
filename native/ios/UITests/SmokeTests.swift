@@ -1,0 +1,90 @@
+import XCTest
+
+/// Launches the real app in the Simulator, signs in to the disposable test
+/// server (native/testserver) and walks the main screens, saving a screenshot
+/// of each. It proves the app starts, talks to a server and draws its screens;
+/// it is not a substitute for trying the app on a phone.
+///
+/// The login comes from the environment (xcodebuild passes TEST_RUNNER_FOO to
+/// the test as FOO): RAGINI_USER, RAGINI_PASS, and SHOTS_DIR for the pictures.
+final class SmokeTests: XCTestCase {
+    private var app: XCUIApplication!
+    private var shotNumber = 0
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+    }
+
+    func testOwnerCanSignInAndSeeEveryTab() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let user = env["RAGINI_USER"], let pass = env["RAGINI_PASS"] else {
+            throw XCTSkip("RAGINI_USER / RAGINI_PASS are not set")
+        }
+
+        app.launch()
+        let username = app.textFields.firstMatch
+        XCTAssertTrue(username.waitForExistence(timeout: 30), "The login screen did not appear")
+        shot("login")
+
+        username.tap()
+        username.typeText(user)
+        let password = app.secureTextFields.firstMatch
+        password.tap()
+        password.typeText(pass)
+        app.buttons["Sign in"].firstMatch.tap()
+
+        // Another test run may hold this account's one session.
+        let takeOver = app.buttons["Continue here"]
+        if takeOver.waitForExistence(timeout: 5) { takeOver.tap() }
+
+        let recordsTab = tab("Records")
+        XCTAssertTrue(recordsTab.waitForExistence(timeout: 30), "Did not reach the main screen after signing in")
+        sleep(3) // let the dashboard load its figures
+        shot("home")
+
+        recordsTab.tap()
+        let patient = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'TESTPATIENT'")).firstMatch
+        XCTAssertTrue(patient.waitForExistence(timeout: 20), "Today's seeded records are not listed")
+        shot("records")
+
+        patient.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'CBC'")).firstMatch
+            .waitForExistence(timeout: 20), "The record's tests are not shown")
+        shot("record-detail")
+        app.swipeUp()
+        shot("record-detail-lower")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        tab("Reports").tap()
+        sleep(3)
+        shot("reports")
+
+        tab("Account").tap()
+        sleep(3)
+        shot("account")
+        app.swipeUp()
+        shot("account-lower")
+    }
+
+    private func tab(_ name: String) -> XCUIElement {
+        let inBar = app.tabBars.buttons[name]
+        return inBar.exists ? inBar : app.buttons[name].firstMatch
+    }
+
+    private func shot(_ name: String) {
+        shotNumber += 1
+        let image = XCUIScreen.main.screenshot()
+        let title = String(format: "%02d-%@", shotNumber, name)
+        let attachment = XCTAttachment(screenshot: image)
+        attachment.name = title
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        // The Simulator shares the Mac's file system, so the pictures can be
+        // written straight to a folder the workflow uploads.
+        if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? image.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent(title + ".png"))
+        }
+    }
+}
