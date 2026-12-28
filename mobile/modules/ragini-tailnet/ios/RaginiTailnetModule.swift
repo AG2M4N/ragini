@@ -60,6 +60,6 @@ public class RaginiTailnetModule: Module {
   }
 }
 
-internal class TailnetException: GenericException<String> {
+internal final class TailnetException: GenericException<String> {
   override var reason: String { param }
 }

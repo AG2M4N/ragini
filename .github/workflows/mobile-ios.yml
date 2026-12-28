@@ -111,6 +111,33 @@ jobs:
           NODE_PATH: ${{ github.workspace }}/mobile/node_modules
         run: pod install
 
+      # React Native 0.74 and Expo's libraries produce about 1,100 compiler
+      # warnings under this Xcode, none of them ours to fix. Turn warnings off
+      # for third-party pods and for the generated app project, so that a
+      # warning on the run page means something in our own code (the
+      # RaginiTailnet pod keeps its warnings).
+      - name: Silence warnings from third-party code
+        working-directory: mobile/ios
+        run: |
+          ruby <<'RUBY'
+          require "xcodeproj"
+          ours = ["RaginiTailnet"]
+          Dir.glob(["Pods/Pods.xcodeproj", "*.xcodeproj"]).each do |path|
+            project = Xcodeproj::Project.open(path)
+            project.targets.each do |target|
+              next if ours.include?(target.name)
+              target.build_configurations.each do |config|
+                config.build_settings["GCC_WARN_INHIBIT_ALL_WARNINGS"] = "YES"
+                config.build_settings["SWIFT_SUPPRESS_WARNINGS"] = "YES"
+              end
+              # "Run script build phase ... will be run during every build"
+              next unless target.respond_to?(:shell_script_build_phases)
+              target.shell_script_build_phases.each { |phase| phase.always_out_of_date = "1" }
+            end
+            project.save
+          end
+          RUBY
+
       - name: Build the app (${{ matrix.target }})
         working-directory: mobile/ios
         env:
@@ -125,6 +152,9 @@ jobs:
           echo "PRODUCTS=build/Build/Products/Release-$sdk" >> "$GITHUB_ENV"
           workspace=$(ls -d *.xcworkspace | head -n 1)
           scheme="${workspace%.xcworkspace}"
+          # The grep drops the Hermes compiler's "the variable X was not
+          # declared" lines: it warns about every browser-style global
+          # (FormData, Blob, ...) in the JS bundle, which is expected.
           xcodebuild \
             -workspace "$workspace" \
             -scheme "$scheme" \
@@ -133,6 +163,7 @@ jobs:
             -destination "$destination" \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
+            | grep --line-buffered -v ' was not declared in ' \
             | xcbeautify --renderer github-actions
 
       - name: Zip the app
