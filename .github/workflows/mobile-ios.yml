@@ -7,8 +7,8 @@
 #   ragini-ios-simulator-<flavour>   runs in the iOS Simulator on a Mac:
 #       xcrun simctl install booted "<name>.app"
 #   ragini-ios-device-<flavour>      built for real iPhones, but UNSIGNED: it
-#       must be signed on a Mac before it installs. scripts/ios-install.sh
-#       does that with your own Apple development identity and installs it.
+#       must be signed on a Mac (a development identity plus a provisioning
+#       profile for the app's bundle id) before it will install.
 #
 # Nothing here is signed, so no Apple credentials live in this repository. A
 # TestFlight / App Store build would need a paid Apple Developer account plus a

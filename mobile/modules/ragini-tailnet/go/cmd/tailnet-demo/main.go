@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	"ragini/tailnet"
@@ -25,6 +26,7 @@ func main() {
 	host := flag.String("hostname", "ragini-demo", "name shown in the Tailscale admin console")
 	target := flag.String("target", "", "server base URL inside the tailnet, e.g. http://host.tailnet.ts.net:8000")
 	probe := flag.String("probe", "/docs", "path to request through the forwarder once connected")
+	verbose := flag.Bool("v", false, "also print the node's own log lines")
 	flag.Parse()
 	if *dir == "" {
 		fmt.Fprintln(os.Stderr, "-dir is required")
@@ -40,6 +42,27 @@ func main() {
 
 	interrupt := make(chan os.Signal, 1)
 	signal.Notify(interrupt, os.Interrupt)
+
+	if *verbose {
+		go func() {
+			seen := ""
+			for range time.Tick(2 * time.Second) {
+				lines := strings.Split(tailnet.Logs(), "\n")
+				start := 0
+				for i, l := range lines {
+					if l == seen {
+						start = i + 1
+					}
+				}
+				for _, l := range lines[start:] {
+					fmt.Println("  log:", l)
+				}
+				if len(lines) > 0 {
+					seen = lines[len(lines)-1]
+				}
+			}
+		}()
+	}
 
 	var last, shownURL string
 	for {

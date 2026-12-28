@@ -319,15 +319,23 @@ func (p *proxy) close() {
 type logRing struct {
 	mu    sync.Mutex
 	lines []string
+	last  string // last message, without its timestamp
 	max   int
 }
 
 func newLogRing(max int) *logRing { return &logRing{max: max} }
 
 func (l *logRing) logf(format string, args ...any) {
-	line := time.Now().Format("15:04:05 ") + strings.TrimRight(fmt.Sprintf(format, args...), "\n")
+	msg := strings.TrimRight(fmt.Sprintf(format, args...), "\n")
 	l.mu.Lock()
-	l.lines = append(l.lines, line)
+	// While waiting for sign-in, tsnet repeats the same "go to <url>" line every
+	// few seconds; left alone it would push everything useful out of the ring.
+	if msg == l.last {
+		l.mu.Unlock()
+		return
+	}
+	l.last = msg
+	l.lines = append(l.lines, time.Now().Format("15:04:05 ")+msg)
 	if len(l.lines) > l.max {
 		l.lines = l.lines[len(l.lines)-l.max:]
 	}
