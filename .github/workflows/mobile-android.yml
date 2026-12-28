@@ -1,0 +1,126 @@
+# Android pipeline for the Expo app in mobile/.
+#
+# Builds the same two flavours as the EAS profiles in mobile/eas.json ("lan" and
+# "tailscale") — but on GitHub's runners, so it uses no EAS build quota. Each
+# run uploads one installable APK per flavour under the run's "Artifacts".
+#
+# Signing: by default the APK is signed with the debug keystore that Expo's
+# Android template ships. That key is public, and it differs from the key EAS
+# signs with, so a CI build cannot be installed over an EAS build (uninstall
+# first). To sign with your own key, add these repository secrets:
+#   ANDROID_KEYSTORE_BASE64    base64 of the .jks / .keystore file
+#   ANDROID_KEYSTORE_PASSWORD
+#   ANDROID_KEY_ALIAS
+#   ANDROID_KEY_PASSWORD
+
+name: Mobile · Android
+
+on:
+  push:
+    branches: [main, mobile-dev]
+    paths:
+      - "mobile/**"
+      - "shared/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/mobile-android.yml"
+  pull_request:
+    paths:
+      - "mobile/**"
+      - "shared/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/mobile-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: APK (${{ matrix.variant }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [lan, tailscale]
+    env:
+      CI: "1"
+      # Read by mobile/app.config.js during prebuild AND again while Gradle
+      # bundles the JS, so it is set for the whole job.
+      RAGINI_VARIANT: ${{ matrix.variant }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run tsc:mobile
+
+      - name: Take the server URL from eas.json
+        working-directory: mobile
+        run: |
+          url=$(jq -er --arg v "$RAGINI_VARIANT" '.build[$v].env.RAGINI_API_BASE_URL' eas.json)
+          echo "RAGINI_API_BASE_URL=$url" >> "$GITHUB_ENV"
+          echo "Building the $RAGINI_VARIANT flavour against $url"
+
+      - name: Generate the native Android project
+        working-directory: mobile
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build the release APK
+        working-directory: mobile/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          signing=()
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            keystore="$RUNNER_TEMP/release.keystore"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+            signing=(
+              "-Pandroid.injected.signing.store.file=$keystore"
+              "-Pandroid.injected.signing.store.password=$KEYSTORE_PASSWORD"
+              "-Pandroid.injected.signing.key.alias=$KEY_ALIAS"
+              "-Pandroid.injected.signing.key.password=$KEY_PASSWORD"
+            )
+            echo "Signing with the keystore from repository secrets."
+          else
+            echo "::notice::No ANDROID_KEYSTORE_BASE64 secret — signing with the template debug keystore."
+          fi
+          ./gradlew assembleRelease --no-daemon "${signing[@]}"
+
+      - name: Name the APK
+        id: apk
+        run: |
+          out="$RUNNER_TEMP/ragini-$RAGINI_VARIANT-${GITHUB_SHA::7}.apk"
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk "$out"
+          echo "path=$out" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ragini-android-${{ matrix.variant }}
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30

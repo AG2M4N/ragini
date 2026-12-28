@@ -9,8 +9,11 @@
 //                                                  apiBaseUrl = MagicDNS name
 //
 // The build profile sets RAGINI_VARIANT (and RAGINI_API_BASE_URL). The two
-// flavours get different android.package ids so both can be installed on one
-// phone side by side.
+// flavours get different android.package / ios.bundleIdentifier ids so both can
+// be installed on one phone side by side.
+//
+// The GitHub Actions pipelines (.github/workflows/mobile-*.yml) set the same
+// two env vars, reading the URL for each flavour out of eas.json.
 //
 // Plain `expo start` (no env vars) stays in DEV mode: original app name, and
 // followMetroHost = true so it auto-follows whatever IP Metro is served from —
@@ -51,6 +54,10 @@ module.exports = ({ config }) => {
     next.android = {
       ...config.android,
       package: `${config.android.package}.${VARIANT}`,
+    };
+    next.ios = {
+      ...config.ios,
+      bundleIdentifier: `${config.ios.bundleIdentifier}.${VARIANT}`,
     };
   }
 

@@ -11,7 +11,8 @@
       "resizeMode": "contain"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "in.ragini.mobile"
     },
     "android": {
       "package": "in.ragini.mobile"
