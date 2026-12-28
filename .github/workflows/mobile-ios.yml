@@ -1,14 +1,18 @@
 # iOS pipeline for the Expo app in mobile/.
 #
 # Builds the "lan" and "tailscale" flavours (same server URLs as
-# mobile/eas.json) for the iOS Simulator and uploads each .app, zipped, under
-# the run's "Artifacts". To try one: unzip it, boot a simulator, and run
-#   xcrun simctl install booted "<name>.app"
+# mobile/eas.json) two ways and uploads each .app, zipped, under the run's
+# "Artifacts":
 #
-# This is an UNSIGNED simulator build: it proves the iOS app compiles and gives
-# something to run on a Mac, but it cannot be installed on a real iPhone. A
-# device / TestFlight build needs an Apple Developer account plus a signing
-# certificate and provisioning profile stored as repository secrets.
+#   ragini-ios-simulator-<flavour>   runs in the iOS Simulator on a Mac:
+#       xcrun simctl install booted "<name>.app"
+#   ragini-ios-device-<flavour>      built for real iPhones, but UNSIGNED: it
+#       must be signed on a Mac before it installs. scripts/ios-install.sh
+#       does that with your own Apple development identity and installs it.
+#
+# Nothing here is signed, so no Apple credentials live in this repository. A
+# TestFlight / App Store build would need a paid Apple Developer account plus a
+# distribution certificate and provisioning profile stored as secrets.
 #
 # Xcode is pinned to 16.4: it is the newest Xcode 16 on the macos-15 image and
 # the only one that ships with its simulator platform installed (16.2 stops
@@ -44,14 +48,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  simulator:
-    name: Simulator app (${{ matrix.variant }})
+  app:
+    name: ${{ matrix.target }} app (${{ matrix.variant }})
     runs-on: macos-15
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         variant: [lan, tailscale]
+        target: [simulator, device]
     env:
       CI: "1"
       # Read by mobile/app.config.js during prebuild AND again while Xcode
@@ -96,18 +101,26 @@ jobs:
           NODE_PATH: ${{ github.workspace }}/mobile/node_modules
         run: pod install
 
-      - name: Build for the iOS Simulator
+      - name: Build the app (${{ matrix.target }})
         working-directory: mobile/ios
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           set -o pipefail
+          if [ "$TARGET" = device ]; then
+            sdk=iphoneos; destination="generic/platform=iOS"
+          else
+            sdk=iphonesimulator; destination="generic/platform=iOS Simulator"
+          fi
+          echo "PRODUCTS=build/Build/Products/Release-$sdk" >> "$GITHUB_ENV"
           workspace=$(ls -d *.xcworkspace | head -n 1)
           scheme="${workspace%.xcworkspace}"
           xcodebuild \
             -workspace "$workspace" \
             -scheme "$scheme" \
             -configuration Release \
-            -sdk iphonesimulator \
-            -destination "generic/platform=iOS Simulator" \
+            -sdk "$sdk" \
+            -destination "$destination" \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             | xcbeautify --renderer github-actions
@@ -116,14 +129,14 @@ jobs:
         id: app
         working-directory: mobile/ios
         run: |
-          app=$(ls -d build/Build/Products/Release-iphonesimulator/*.app | head -n 1)
-          out="$RUNNER_TEMP/ragini-ios-simulator-$RAGINI_VARIANT-${GITHUB_SHA::7}.zip"
+          app=$(ls -d "$PRODUCTS"/*.app | head -n 1)
+          out="$RUNNER_TEMP/ragini-ios-${{ matrix.target }}-$RAGINI_VARIANT-${GITHUB_SHA::7}.zip"
           ditto -c -k --sequesterRsrc --keepParent "$app" "$out"
           echo "path=$out" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ragini-ios-simulator-${{ matrix.variant }}
+          name: ragini-ios-${{ matrix.target }}-${{ matrix.variant }}
           path: ${{ steps.app.outputs.path }}
           if-no-files-found: error
           retention-days: 30
