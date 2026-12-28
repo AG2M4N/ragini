@@ -84,6 +84,15 @@ class ConnectionManager(
         restart(showConnecting = true, resumed = false)
     }
 
+    /**
+     * Signs this phone out of Tailscale, then works out the connection again.
+     * Using Tailscale afterwards needs a new sign-in.
+     */
+    suspend fun signOutOfTailscale() {
+        tailnet.logout()
+        retry()
+    }
+
     /** "Try again". */
     fun retry() = restart(showConnecting = true, resumed = false)
 

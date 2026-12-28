@@ -53,6 +53,15 @@ class TailnetNode(context: Context) {
         return call { Tailnet.resume(target) }.takeIf { it.isNotEmpty() }
     }
 
+    /**
+     * Removes this phone from the Tailscale network. The node has to be running
+     * to be told, so it is started first if clinic Wi-Fi was used until now.
+     */
+    suspend fun logout() {
+        start()
+        call { Tailnet.logout() }
+    }
+
     /** Recent log lines, newest last. */
     suspend fun logs(): String = if (started) call { Tailnet.logs() } else ""
 
