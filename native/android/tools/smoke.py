@@ -126,7 +126,7 @@ patient = wait_for(lambda t: "TESTPATIENT" in t, "today's seeded records")
 shot("records")
 
 tap(patient)
-wait_for(lambda t: "CBC" in t, "the record's tests")
+wait_for(lambda t: t.lower() == "total charged", "the record's financial summary")
 shot("record-detail")
 adb("shell", "input", "swipe", "500", "1600", "500", "500", "400")
 time.sleep(1)

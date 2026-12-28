@@ -59,8 +59,8 @@ final class SmokeTests: XCTestCase {
         shot("records")
 
         patient.tap()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'CBC'")).firstMatch
-            .waitForExistence(timeout: 20), "The record's tests are not shown")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'total charged'")).firstMatch
+            .waitForExistence(timeout: 20), "The record's financial summary is not shown")
         shot("record-detail")
         app.swipeUp()
         shot("record-detail-lower")
