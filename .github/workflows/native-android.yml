@@ -1,0 +1,143 @@
+# Android pipeline for the native Kotlin app in native/android.
+#
+# 1. Starts a disposable copy of the server with made-up data
+#    (native/testserver) and runs the core library's tests against it.
+# 2. Builds the release APKs: one per CPU type plus a universal one. They are
+#    under the run's "Artifacts".
+#
+# Signing: the APKs are signed with Android's debug key unless these repository
+# secrets are set: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+# ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
+
+name: Native · Android
+
+on:
+  push:
+    branches: [main, mobile-dev]
+    paths:
+      - "native/android/**"
+      - "native/tailnet/**"
+      - "native/testserver/**"
+      - "native/server-config.json"
+      - "mobile/modules/ragini-tailnet/go/**"
+      - "server/**"
+      - ".github/workflows/native-android.yml"
+  pull_request:
+    paths:
+      - "native/android/**"
+      - "native/tailnet/**"
+      - "native/testserver/**"
+      - "native/server-config.json"
+      - "mobile/modules/ragini-tailnet/go/**"
+      - "server/**"
+      - ".github/workflows/native-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test and build APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # The embedded Tailscale library is compiled from Go and takes several
+      # minutes, so it is rebuilt only when its source changes.
+      - name: Restore the embedded Tailscale library
+        id: tailnet
+        uses: actions/cache@v6
+        with:
+          path: native/android/app/libs/tailnet.aar
+          key: tailnet-android-${{ hashFiles('mobile/modules/ragini-tailnet/go/**', 'native/tailnet/build.sh') }}
+
+      - uses: actions/setup-go@v7
+        if: steps.tailnet.outputs.cache-hit != 'true'
+        with:
+          go-version-file: mobile/modules/ragini-tailnet/go/go.mod
+          cache-dependency-path: mobile/modules/ragini-tailnet/go/go.sum
+
+      - name: Build the embedded Tailscale library
+        if: steps.tailnet.outputs.cache-hit != 'true'
+        run: native/tailnet/build.sh android
+
+      - name: Start the test server
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -r server/requirements.txt
+          PYTHON="$RUNNER_TEMP/venv/bin/python" nohup native/testserver/start.sh 8765 \
+            > "$RUNNER_TEMP/testserver.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8765/healthz > /dev/null && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/testserver.log"
+          exit 1
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 8.11.1
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Test the core library against the test server
+        working-directory: native/android
+        run: gradle :core:test --no-daemon
+
+      - name: Build the release APKs
+        working-directory: native/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          signing=()
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            keystore="$RUNNER_TEMP/release.keystore"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+            signing=(
+              "-PRAGINI_KEYSTORE_FILE=$keystore"
+              "-PRAGINI_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              "-PRAGINI_KEY_ALIAS=$KEY_ALIAS"
+              "-PRAGINI_KEY_PASSWORD=$KEY_PASSWORD"
+            )
+          else
+            echo "::notice::No ANDROID_KEYSTORE_BASE64 secret — signing with the debug key."
+          fi
+          # Maven Central sometimes answers GitHub's runners with "429 Too Many
+          # Requests"; a retry resumes from what was already downloaded.
+          for attempt in 1 2 3; do
+            if gradle :app:assembleRelease --no-daemon "${signing[@]}"; then
+              exit 0
+            fi
+            echo "::warning::Gradle attempt $attempt failed"
+            [ "$attempt" -lt 3 ] && sleep 45
+          done
+          exit 1
+
+      - name: Keep the test report when tests fail
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-test-report
+          path: native/android/core/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ragini-android-native
+          path: native/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
