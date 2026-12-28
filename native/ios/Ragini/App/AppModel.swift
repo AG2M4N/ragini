@@ -60,6 +60,12 @@ final class AppModel {
         loginNotice = nil
     }
 
+    /// Re-reads the signed-in user from the server, e.g. after an owner edits
+    /// their own name or role. Keeps the current value if the request fails.
+    func reloadUser() async {
+        if let fresh = try? await session.reloadUser() { user = fresh }
+    }
+
     /// Back to the login screen immediately; the server is told in the background.
     func logout() {
         user = nil

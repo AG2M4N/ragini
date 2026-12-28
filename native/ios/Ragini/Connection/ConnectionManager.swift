@@ -130,6 +130,9 @@ final class ConnectionManager {
     /// Removes this phone from the Tailscale network; using Tailscale again
     /// needs a new sign-in.
     func signOutOfTailscale() async throws {
+        // The node may never have been started this launch (clinic Wi-Fi only);
+        // it has to be running to be told to sign out.
+        try await TailnetNode.start(hostname: Self.hostname)
         try await TailnetNode.logout()
         connect()
     }

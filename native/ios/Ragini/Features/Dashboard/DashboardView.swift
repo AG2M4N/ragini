@@ -1,9 +1,341 @@
 import SwiftUI
 
-// PLACEHOLDER — port of mobile/src/screens/Dashboard.tsx goes here. Keep the type name:
-// navigation already uses it.
+/// Home tab. Staff see only the server status, today's two figures and "Needs
+/// attention"; revenue, month stats and recent activity are for owners.
 struct DashboardView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Router.self) private var router
+    @State private var stats = Loader<Stats>()
+    /// Owner only.
+    @State private var recent = Loader<[RecordSummary]>()
+    /// Every unpaid record (a small set): dues per day and month are added up here.
+    @State private var dues = Loader<[RecordSummary]>()
+    @State private var showMenu = false
+    /// The day picked in the chart, as an index into the series; nil = today.
+    @State private var selectedIndex: Int?
+    /// First day the chart shows; nil = the latest window.
+    @State private var windowStart: Int?
+
     var body: some View {
-        Screen(title: "Home") { NotPortedYet() }
+        Screen(title: "Hello, \(greetingName).", crumb: Self.todayLabel(),
+               onRefresh: { await load() },
+               onMenu: model.isOwner ? { showMenu = true } : nil) {
+            serverStatus
+            if let s = stats.value {
+                figures(s)
+                attention(s)
+            } else {
+                LoadStateView(stats) { await loadStats() }
+            }
+            if model.isOwner { recentActivity }
+        }
+        .ownerMenu(isPresented: $showMenu)
+        .polling(every: 30) { await load() }
+    }
+
+    // MARK: Loading
+
+    private func load() async {
+        async let a: Void = loadStats()
+        async let b: Void = loadDues()
+        async let c: Void = loadRecent()
+        _ = await (a, b, c)
+    }
+
+    private func loadStats() async {
+        await stats.load { try await model.api.stats.get() }
+    }
+
+    private func loadDues() async {
+        await dues.load {
+            try await model.api.records.list(RecordsQuery(paidStatus: "due", limit: 500)).records
+        }
+    }
+
+    private func loadRecent() async {
+        guard model.isOwner else { return }
+        await recent.load { try await model.api.records.list(RecordsQuery(limit: 8)).records }
+    }
+
+    // MARK: Server status
+
+    /// The stats request doubles as the check that the server is reachable.
+    private var serverStatus: some View {
+        let (text, color): (String, Color) =
+            stats.error != nil ? ("Server offline", Theme.Colors.bad)
+            : stats.value != nil ? ("Server online", Theme.Colors.good)
+            : ("Checking server…", Theme.Colors.paperMute)
+        return HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
+            Text(text).textStyle(.dim)
+        }
+        .padding(.bottom, Theme.Spacing.sm)
+    }
+
+    // MARK: Figures
+
+    @ViewBuilder
+    private func figures(_ s: Stats) -> some View {
+        let series = s.revenueSeries
+        let last = series.count - 1
+        let selected = min(max(selectedIndex ?? last, 0), last) // -1 when there is no series
+        let day = selected >= 0 ? series[selected] : nil
+        let isToday = selected == last
+
+        if model.isOwner {
+            hero(series: series, selected: selected, day: day, isToday: isToday)
+        }
+
+        // The selected day's figures: they change with the chart.
+        let when = isToday ? "today" : "that day"
+        let due = total(where: { isoDate($0) == day?.date })
+        tiles {
+            StatTile(label: "Outstanding",
+                     value: due.map { "₹" + indianNumber($0.amount) } ?? "—",
+                     hint: due.map { "\(when) · \(Self.records($0.count))" } ?? when,
+                     tone: due.map { $0.amount > 0 ? .bad : .good } ?? .neutral)
+            StatTile(label: "Total records", value: indianNumber(day?.bookings ?? 0), hint: when)
+        }
+        if dues.error != nil, dues.value == nil {
+            LoadStateView(dues) { await loadDues() }
+        }
+
+        if model.isOwner { monthStats(series) }
+    }
+
+    private func hero(series: [RevenuePoint], selected: Int, day: RevenuePoint?, isToday: Bool) -> some View {
+        Card {
+            HStack {
+                Text(isToday ? "Today's revenue" : Self.dayLabel(day?.date))
+                    .font(Theme.Fonts.sans(11)).tracking(1.2).textCase(.uppercase)
+                    .foregroundStyle(Theme.Colors.paperMute)
+                Spacer(minLength: Theme.Spacing.sm)
+                if !isToday {
+                    Button {
+                        selectedIndex = nil
+                        windowStart = nil
+                    } label: {
+                        Text("Today ›")
+                            .font(Theme.Fonts.sans(12, .semibold))
+                            .foregroundStyle(Theme.Colors.accent)
+                            .contentShape(Rectangle().inset(by: -12))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            (Text("₹").font(Theme.Fonts.serif(30)).foregroundStyle(Theme.Colors.paperMute)
+                + Text(indianNumber(day?.revenue ?? 0))
+                .font(Theme.Fonts.serif(48).monospacedDigit()).foregroundStyle(Theme.Colors.paper))
+                .tracking(-1.2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .padding(.top, 6)
+            if series.count >= 2 {
+                RevenueCandleChart(series: series, start: start(in: series), selected: selected) {
+                    select($0, in: series)
+                }
+                .padding(.top, Theme.Spacing.md)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func monthStats(_ series: [RevenuePoint]) -> some View {
+        let now = Date()
+        let isoMonth = Self.format(now, "yyyy-MM")
+        let points = series.filter { $0.date.hasPrefix(isoMonth) }
+        let revenue = points.reduce(0) { $0 + $1.revenue }
+        let bills = points.reduce(0) { $0 + $1.bookings }
+        let slashMonth = Self.format(now, "MM/yyyy")
+        // nil until the unpaid records have arrived: what follows from them is unknown.
+        let due = total(where: { $0.dropFirst(3) == slashMonth })
+        let collected = due.map { max(0, revenue - $0.amount) }
+        let rate = collected.map { revenue > 0 ? $0 / revenue : 0 }
+        let average = bills > 0 ? (revenue / Double(bills)).rounded() : 0
+
+        sectionLabel("Stats · this month")
+        tiles {
+            StatTile(label: "Total revenue", value: "₹" + Self.short(revenue), hint: "\(bills) bills")
+            StatTile(label: "Collected", value: collected.map { "₹" + Self.short($0) } ?? "—", hint: "received")
+        }
+        tiles {
+            StatTile(label: "Outstanding",
+                     value: due.map { "₹" + indianNumber($0.amount) } ?? "—",
+                     hint: due.map { Self.records($0.count) },
+                     tone: due.map { $0.amount > 0 ? .bad : .good } ?? .neutral)
+            StatTile(label: "Collection rate",
+                     value: rate.map { "\(Int(($0 * 100).rounded()))%" } ?? "—",
+                     hint: "collected ÷ payable",
+                     tone: rate.map { $0 < 0.75 ? .warn : .good } ?? .neutral)
+        }
+        tiles {
+            StatTile(label: "Avg bill", value: "₹" + Self.short(average), hint: "payable / bill")
+            Color.clear
+        }
+    }
+
+    /// Unpaid balances of the records whose DD/MM/YYYY date matches; nil until loaded.
+    private func total(where matches: (String) -> Bool) -> (amount: Double, count: Int)? {
+        guard let records = dues.value else { return nil }
+        let hits = records.filter { r in
+            guard let date = r.date, !date.isEmpty else { return false }
+            return matches(date)
+        }
+        return (hits.reduce(0) { $0 + $1.balance }, hits.count)
+    }
+
+    // MARK: Chart selection
+
+    private func start(in series: [RevenuePoint]) -> Int {
+        let latest = max(0, series.count - RevenueCandleChart.window)
+        return min(max(windowStart ?? latest, 0), latest)
+    }
+
+    /// Selects a day; the window scrolls only when that day would be off-screen.
+    private func select(_ index: Int, in series: [RevenuePoint]) {
+        let last = series.count - 1
+        let new = min(max(index, 0), last)
+        let start = start(in: series)
+        selectedIndex = new == last ? nil : new
+        if new < start {
+            windowStart = new
+        } else if new >= start + RevenueCandleChart.window {
+            windowStart = new - RevenueCandleChart.window + 1
+        }
+    }
+
+    // MARK: Needs attention
+
+    @ViewBuilder
+    private func attention(_ s: Stats) -> some View {
+        let review = s.reportsPending + s.reportsMismatch + s.reportsStuck
+        sectionLabel("Needs attention")
+        VStack(spacing: Theme.Spacing.sm) {
+            ActionCard(count: s.reportsReady, title: "Reports ready to send via WhatsApp",
+                       sub: "Patient phone present, report uploaded",
+                       alert: s.reportsReady > 0) { router.show(.records) }
+            ActionCard(count: review, title: "Reports needing review",
+                       sub: "\(s.reportsPending) pending · \(s.reportsMismatch) mismatch · \(s.reportsStuck) stuck",
+                       alert: review > 0) { router.show(.reports) }
+            ActionCard(count: s.dueCount, title: "Records with outstanding dues",
+                       sub: "₹\(indianNumber(s.totalDue)) unpaid",
+                       alert: s.dueCount > 0) { router.show(.records) }
+        }
+    }
+
+    // MARK: Recent activity
+
+    @ViewBuilder
+    private var recentActivity: some View {
+        sectionLabel("Recent activity")
+        if recent.value == nil, recent.error != nil {
+            LoadStateView(recent) { await loadRecent() }
+        } else {
+            Card(flush: true) {
+                if let records = recent.value {
+                    if records.isEmpty { EmptyNote("No records yet.") }
+                    ForEach(Array(records.enumerated()), id: \.element.id) { i, record in
+                        if i > 0 { Hairline() }
+                        Button { router.open(.recordDetail(id: record.id)) } label: { RecentRow(record: record) }
+                            .buttonStyle(.plain)
+                    }
+                } else {
+                    Text("Loading…")
+                        .font(Theme.Fonts.sans(13)).foregroundStyle(Theme.Colors.paperDim)
+                        .padding(Theme.Spacing.lg)
+                }
+            }
+        }
+    }
+
+    // MARK: Pieces
+
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.Fonts.sans(11)).tracking(1.2).textCase(.uppercase)
+            .foregroundStyle(Theme.Colors.paperMute)
+            .padding(.top, Theme.Spacing.sm)
+            .padding(.bottom, -Theme.Spacing.xs)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// A row of tiles of equal width and height.
+    private func tiles<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: Theme.Spacing.sm) { content() }
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: Text
+
+    private var greetingName: String {
+        let full = (model.user?.fullName ?? "")
+            .replacing(#/^(Mr\.|Mrs\.|Smt\.|Mst\.|Ms\.|Dr\.)\s*/#.ignoresCase(), with: "")
+        let first = full.components(separatedBy: " ").first ?? ""
+        return first.isEmpty ? model.user?.username ?? "" : first
+    }
+
+    private static func records(_ count: Int) -> String { "\(count) record\(count == 1 ? "" : "s")" }
+
+    /// Lakhs from one lakh up: 123456 → "1.2L".
+    private static func short(_ amount: Double) -> String {
+        abs(amount) >= 100_000 ? String(format: "%.1fL", amount / 100_000) : indianNumber(amount)
+    }
+
+    private static func todayLabel() -> String {
+        "Today, " + format(Date(), "EEEE d MMMM", locale: "en_GB")
+    }
+
+    /// "2026-03-05" → "Thu, 5 Mar"
+    static func dayLabel(_ iso: String?) -> String {
+        guard let iso else { return "Revenue" }
+        guard let date = parseServerDate(iso) else { return iso }
+        return format(date, "EEE, d MMM", locale: "en_IN")
+    }
+
+    private static func format(_ date: Date, _ pattern: String, locale: String = "en_US_POSIX") -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: locale)
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = pattern
+        return f.string(from: date)
+    }
+}
+
+private struct RecentRow: View {
+    let record: RecordSummary
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            Avatar(name: record.patientName, size: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(Theme.Fonts.sans(14, .medium)).foregroundStyle(Theme.Colors.paper)
+                (Text(record.patientId ?? "").font(Theme.Fonts.mono(11))
+                    + Text("  ·  \(record.date ?? "") · \(relativeTime(record.updatedAt))")
+                    .font(Theme.Fonts.sans(11)))
+                    .foregroundStyle(Theme.Colors.paperMute)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text("₹" + indianNumber(record.payable))
+                    .font(Theme.Fonts.sans(13).monospacedDigit()).foregroundStyle(Theme.Colors.paper)
+                if record.reportSent {
+                    Badge("Sent", tone: .info, dot: true)
+                } else if record.reportReady {
+                    Badge("Ready", tone: .accent, dot: true)
+                } else {
+                    Badge("Pending", dot: true)
+                }
+            }
+        }
+        .padding(Theme.Spacing.md)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var name: String {
+        guard let name = record.patientName, !name.isEmpty else { return "—" }
+        return name
     }
 }
