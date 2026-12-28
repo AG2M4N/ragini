@@ -32,7 +32,17 @@ final class SmokeTests: XCTestCase {
         let password = app.secureTextFields.firstMatch
         password.tap()
         password.typeText(pass)
-        app.buttons["Sign in"].firstMatch.tap()
+
+        // The button stays disabled until the app has found the server.
+        let signIn = app.buttons["Sign in"].firstMatch
+        let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: signIn)
+        if XCTWaiter().wait(for: [enabled], timeout: 30) != .completed {
+            let details = app.buttons["Show details"]
+            if details.exists { details.tap() }
+            shot("not-connected")
+            XCTFail("The app did not connect to the test server, so Sign in stayed disabled")
+        }
+        signIn.tap()
 
         // Another test run may hold this account's one session.
         let takeOver = app.buttons["Continue here"]

@@ -169,6 +169,14 @@ class ConnectionManager(
 
             tailnet.start()
             while (true) {
+                // Until Tailscale is carrying traffic, keep trying the clinic's
+                // Wi-Fi address as well: the first check can simply have been
+                // too early, and a direct connection needs no sign-in.
+                if (mutableMode.value == ConnectionMode.AUTOMATIC &&
+                    !isReady(ConnectionRoute.TAILSCALE) && tryLan()
+                ) {
+                    return
+                }
                 val status = tailnet.status()
                 mutableState.value = when {
                     status.state == "Running" -> {

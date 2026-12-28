@@ -95,15 +95,21 @@ adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/ragini.mobile.MainActivity")
 wait_for(lambda t: t == "Sign in", "the login screen", timeout=90)
 shot("login")
 
-fields = [c for _, cls, c in nodes() if cls.endswith("EditText")]
-if len(fields) < 2:
-    fail("the username and password fields were not found")
-tap(fields[0])
-type_text(info["owner"]["username"])
-tap(fields[1])
-type_text(info["owner"]["password"])
-adb("shell", "input", "keyevent", "111")  # Escape: hide the keyboard
-time.sleep(1)
+def fill(field_index, value):
+    """Types into the nth text field. The fields are looked up afresh each
+    time, because the keyboard coming and going moves them."""
+    fields = [c for _, cls, c in nodes() if cls.endswith("EditText")]
+    if len(fields) <= field_index:
+        fail(f"text field {field_index + 1} was not found")
+    tap(fields[field_index])
+    time.sleep(1)
+    type_text(value)
+    adb("shell", "input", "keyevent", "111")  # Escape: hide the keyboard
+    time.sleep(1)
+
+
+fill(0, info["owner"]["username"])
+fill(1, info["owner"]["password"])
 tap_text("Sign in")
 
 # Another test run may hold this account's one session.

@@ -187,6 +187,14 @@ final class ConnectionManager {
             var forwarding = false
             var notRunning = 0
             while !Task.isCancelled {
+                // Until Tailscale is carrying traffic, keep trying the clinic's
+                // Wi-Fi address as well: the first check can simply have been too
+                // early (the phone had just joined the network, or the server was
+                // slow to answer), and a direct connection needs no sign-in.
+                if !forwarding, mode == .automatic, await lanAnswers() {
+                    ready(.lan, at: config.lanBaseUrl)
+                    return
+                }
                 let status = try await TailnetNode.status()
                 guard !Task.isCancelled else { return }
                 if status.state == "Running" {
