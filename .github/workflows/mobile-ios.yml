@@ -13,7 +13,8 @@
 # Xcode is pinned to 16.4: it is the newest Xcode 16 on the macos-15 image and
 # the only one that ships with its simulator platform installed (16.2 stops
 # with "iOS 18.2 Platform Not Installed" unless ~8 GB is downloaded each run).
-# React Native 0.74 is too old for Xcode 26; revisit when Expo is upgraded.
+# Xcode 26 has not been tried with this React Native 0.74 app; revisit when
+# Expo is upgraded.
 
 name: Mobile · iOS
 
