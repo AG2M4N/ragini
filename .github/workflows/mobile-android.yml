@@ -69,6 +69,10 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          # By default only the default branch may save the Gradle cache. Let
+          # branch pushes save it too, so later runs download far less.
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Install JS dependencies
         run: npm ci
@@ -109,7 +113,16 @@ jobs:
           else
             echo "::notice::No ANDROID_KEYSTORE_BASE64 secret — signing with the template debug keystore."
           fi
-          ./gradlew assembleRelease --no-daemon "${signing[@]}"
+          # Maven Central sometimes answers GitHub's runners with "429 Too Many
+          # Requests". A retry resumes from what was already downloaded/built.
+          for attempt in 1 2 3; do
+            if ./gradlew assembleRelease --no-daemon "${signing[@]}"; then
+              exit 0
+            fi
+            echo "::warning::Gradle attempt $attempt failed"
+            [ "$attempt" -lt 3 ] && sleep 45
+          done
+          exit 1
 
       - name: Name the APK
         id: apk
