@@ -74,6 +74,16 @@ jobs:
           # branch pushes save it too, so later runs download far less.
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
+      # The embedded Tailscale node (mobile/modules/ragini-tailnet) is written in
+      # Go and compiled into a native library before the app is built.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: mobile/modules/ragini-tailnet/go/go.mod
+          cache-dependency-path: mobile/modules/ragini-tailnet/go/go.sum
+
+      - name: Build the embedded Tailscale core
+        run: mobile/modules/ragini-tailnet/build.sh android
+
       - name: Install JS dependencies
         run: npm ci
 

@@ -8,6 +8,7 @@ import { authStore } from "@/auth/store";
 import { useAuth } from "@/auth/useAuth";
 import AppNav from "@/navigation/AppNav";
 import Login from "@/screens/Login";
+import TailnetGate from "@/tailnet/TailnetGate";
 import { colors } from "@/theme";
 
 const queryClient = new QueryClient({
@@ -35,7 +36,9 @@ export default function App() {
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
         <StatusBar style="light" />
-        <Gate />
+        <TailnetGate>
+          <Gate />
+        </TailnetGate>
       </QueryClientProvider>
     </SafeAreaProvider>
   );

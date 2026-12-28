@@ -53,10 +53,17 @@ let _onAuthExpired: () => void = () => {
 };
 export function setOnAuthExpired(fn: () => void) { _onAuthExpired = fn; }
 
+/** The server's address as configured for this build (what the user sees). */
 export const apiBaseUrl = resolveBaseUrl();
 
+// Where requests are actually sent. The same as apiBaseUrl, except in the
+// Tailscale build, where TailnetGate points it at the in-app forwarder
+// (http://127.0.0.1:<port>/<token>) that reaches apiBaseUrl over the tailnet.
+let requestBaseUrl = apiBaseUrl;
+export function setRequestBaseUrl(url: string) { requestBaseUrl = url; }
+
 export const api = createApiClient({
-  baseUrl: apiBaseUrl,
+  baseUrl: () => requestBaseUrl,
   getAccessToken:  () => authStore.accessToken,
   getRefreshToken: () => authStore.refreshToken,
   onAuthUpdate:    (a) => { void authStore.set(a); },

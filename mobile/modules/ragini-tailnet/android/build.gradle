@@ -1,0 +1,25 @@
+apply plugin: 'com.android.library'
+
+group = 'in.ragini'
+version = '0.1.0'
+
+def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")
+apply from: expoModulesCorePlugin
+applyKotlinExpoModulesCorePlugin()
+useCoreDependencies()
+useDefaultAndroidSdkVersions()
+
+android {
+  namespace "expo.modules.raginitailnet"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}
+
+dependencies {
+  // The Go core from ../go, built by ../build.sh (not committed). build.sh
+  // unpacks gomobile's .aar into this jar plus src/main/jniLibs, because a
+  // library module cannot depend on a local .aar file directly.
+  implementation files('libs/tailnet-classes.jar')
+}

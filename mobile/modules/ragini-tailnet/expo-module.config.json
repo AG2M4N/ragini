@@ -1,0 +1,10 @@
+{
+  "name": "ragini-tailnet",
+  "platforms": ["ios", "android"],
+  "ios": {
+    "modulesClassNames": ["RaginiTailnetModule"]
+  },
+  "android": {
+    "modulesClassNames": ["expo.modules.raginitailnet.RaginiTailnetModule"]
+  }
+}

@@ -10,7 +10,9 @@
 //   });
 
 export interface ApiClientConfig {
-  baseUrl: string;
+  /** The server address. Pass a function when it can change while the app is
+   *  running (the mobile app's embedded-Tailscale forwarder can move ports). */
+  baseUrl: string | (() => string);
   getAccessToken: () => string | null;
   getRefreshToken: () => string | null;
   onAuthUpdate: (accessToken: string, refreshToken?: string | null) => void;
@@ -38,6 +40,9 @@ export class ApiError extends Error {
 }
 
 export function createApiClient(cfg: ApiClientConfig): ApiClient {
+  const baseUrl = () =>
+    typeof cfg.baseUrl === "function" ? cfg.baseUrl() : cfg.baseUrl;
+
   // Single in-flight refresh so concurrent 401s share one refresh call.
   let refreshInFlight: Promise<string | null> | null = null;
 
@@ -48,7 +53,7 @@ export function createApiClient(cfg: ApiClientConfig): ApiClient {
 
     refreshInFlight = (async () => {
       try {
-        const r = await fetch(`${cfg.baseUrl}/auth/refresh`, {
+        const r = await fetch(`${baseUrl()}/auth/refresh`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ refresh_token: rt }),
@@ -76,7 +81,7 @@ export function createApiClient(cfg: ApiClientConfig): ApiClient {
     const token = cfg.getAccessToken();
     if (token) headers.set("Authorization", `Bearer ${token}`);
 
-    const r = await fetch(`${cfg.baseUrl}${path}`, { ...init, headers });
+    const r = await fetch(`${baseUrl()}${path}`, { ...init, headers });
 
     if (r.status === 401 && !retried && cfg.getRefreshToken()) {
       const fresh = await tryRefresh();

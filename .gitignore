@@ -54,3 +54,12 @@ venv/
 
 # Stray archives / not needed for the build
 *.zip
+
+# Embedded Tailscale module: its ios/ and android/ folders hold source (the
+# blanket ios/ and android/ rules above are for Expo's generated projects), but
+# the compiled Go core inside them is a build output.
+!mobile/modules/*/ios/
+!mobile/modules/*/android/
+mobile/modules/ragini-tailnet/ios/Tailnet.xcframework/
+mobile/modules/ragini-tailnet/android/libs/
+mobile/modules/ragini-tailnet/android/src/main/jniLibs/
