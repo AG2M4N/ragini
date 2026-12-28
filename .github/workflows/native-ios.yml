@@ -1,0 +1,149 @@
+# iOS pipeline for the native SwiftUI app in native/ios.
+#
+# 1. core-tests: starts a disposable copy of the server with made-up data
+#    (native/testserver) and runs the app's networking/model tests against it.
+# 2. app: builds the app for the iOS Simulator and, unsigned, for real iPhones.
+#    Both are under the run's "Artifacts". The device build must be signed on a
+#    Mac (a development identity plus a provisioning profile for the bundle
+#    id) before it will install; no Apple credentials live in this repository.
+#
+# Xcode 26.1.1 is used because it is what the project is developed with.
+
+name: Native · iOS
+
+on:
+  push:
+    branches: [main, mobile-dev]
+    paths:
+      - "native/ios/**"
+      - "native/tailnet/**"
+      - "native/testserver/**"
+      - "native/server-config.json"
+      - "mobile/modules/ragini-tailnet/go/**"
+      - "server/**"
+      - ".github/workflows/native-ios.yml"
+  pull_request:
+    paths:
+      - "native/ios/**"
+      - "native/tailnet/**"
+      - "native/testserver/**"
+      - "native/server-config.json"
+      - "mobile/modules/ragini-tailnet/go/**"
+      - "server/**"
+      - ".github/workflows/native-ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODE: /Applications/Xcode_26.1.1.app
+
+jobs:
+  core-tests:
+    name: Core tests against the test server
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode
+        run: sudo xcode-select -s "$XCODE"
+
+      - name: Start the test server
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -r server/requirements.txt
+          PYTHON="$RUNNER_TEMP/venv/bin/python" nohup native/testserver/start.sh 8765 \
+            > "$RUNNER_TEMP/testserver.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8765/healthz > /dev/null && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/testserver.log"
+          exit 1
+
+      - name: Run the core tests
+        working-directory: native/ios
+        run: swift test
+
+  app:
+    name: ${{ matrix.target }} app
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [simulator, device]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode
+        run: sudo xcode-select -s "$XCODE"
+
+      # The embedded Tailscale library is compiled from Go and takes several
+      # minutes, so it is rebuilt only when its source changes.
+      - name: Restore the embedded Tailscale library
+        id: tailnet
+        uses: actions/cache@v6
+        with:
+          path: native/ios/Frameworks/Tailnet.xcframework
+          key: tailnet-ios-${{ hashFiles('mobile/modules/ragini-tailnet/go/**', 'native/tailnet/build.sh') }}
+
+      - uses: actions/setup-go@v7
+        if: steps.tailnet.outputs.cache-hit != 'true'
+        with:
+          go-version-file: mobile/modules/ragini-tailnet/go/go.mod
+          cache-dependency-path: mobile/modules/ragini-tailnet/go/go.sum
+
+      - name: Build the embedded Tailscale library
+        if: steps.tailnet.outputs.cache-hit != 'true'
+        run: native/tailnet/build.sh ios
+
+      - name: Generate the Xcode project
+        working-directory: native/ios
+        run: |
+          command -v xcodegen > /dev/null || brew install xcodegen
+          xcodegen generate
+
+      - name: Build the app (${{ matrix.target }})
+        working-directory: native/ios
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -o pipefail
+          if [ "$TARGET" = device ]; then
+            sdk=iphoneos; destination="generic/platform=iOS"
+          else
+            sdk=iphonesimulator; destination="generic/platform=iOS Simulator"
+          fi
+          echo "PRODUCTS=build/Build/Products/Release-$sdk" >> "$GITHUB_ENV"
+          xcodebuild \
+            -project Ragini.xcodeproj \
+            -scheme Ragini \
+            -configuration Release \
+            -sdk "$sdk" \
+            -destination "$destination" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions
+
+      - name: Zip the app
+        id: app
+        working-directory: native/ios
+        run: |
+          app=$(ls -d "$PRODUCTS"/*.app | head -n 1)
+          out="$RUNNER_TEMP/ragini-ios-native-${{ matrix.target }}-${GITHUB_SHA::7}.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$out"
+          echo "path=$out" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ragini-ios-native-${{ matrix.target }}
+          path: ${{ steps.app.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30

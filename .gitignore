@@ -63,3 +63,17 @@ venv/
 mobile/modules/ragini-tailnet/ios/Tailnet.xcframework/
 mobile/modules/ragini-tailnet/android/libs/
 mobile/modules/ragini-tailnet/android/src/main/jniLibs/
+
+# Native apps (native/ios, native/android). The blanket ios/ and android/ rules
+# above are for Expo's generated projects, so re-include these, then ignore
+# only what their builds produce.
+!native/ios/
+!native/android/
+native/ios/Frameworks/
+native/ios/*.xcodeproj/
+native/ios/.build/
+native/ios/.swiftpm/
+native/android/app/libs/
+native/android/.gradle/
+native/android/local.properties
+native/android/.kotlin/

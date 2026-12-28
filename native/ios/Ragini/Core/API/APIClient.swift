@@ -1,0 +1,214 @@
+import Foundation
+
+enum HTTPMethod: String, Sendable {
+    case get = "GET", post = "POST", put = "PUT", patch = "PATCH", delete = "DELETE"
+}
+
+/// Sends requests to the clinic server: adds the bearer token, renews it once
+/// on a 401 (concurrent 401s share one renewal), and turns failures into
+/// `APIError`. Screens use the typed calls in `API`, not this.
+actor APIClient {
+    enum Auth: Sendable {
+        /// The signed-in user's token, with renewal.
+        case session
+        /// No token — sign-in, recovery.
+        case none
+        /// Exactly this token, no renewal.
+        case token(String)
+    }
+
+    private enum RefreshOutcome: Sendable {
+        case renewed(String)
+        case rejected
+        case failed(APIError)
+    }
+
+    private let baseURL: @Sendable () async -> String
+    private let tokens: TokenStore
+    private let urlSession: URLSession
+    private var onAuthExpired: @Sendable () async -> Void
+    private var refreshTask: Task<RefreshOutcome, Never>?
+
+    /// - Parameter baseURL: asked before every request, because the address
+    ///   changes at runtime (clinic Wi-Fi ↔ Tailscale forwarder).
+    /// - Parameter onAuthExpired: called after the tokens were cleared because
+    ///   the server no longer accepts them.
+    init(baseURL: @escaping @Sendable () async -> String,
+         tokens: TokenStore,
+         urlSession: URLSession = APIClient.defaultURLSession(),
+         onAuthExpired: @escaping @Sendable () async -> Void = {}) {
+        self.baseURL = baseURL
+        self.tokens = tokens
+        self.urlSession = urlSession
+        self.onAuthExpired = onAuthExpired
+    }
+
+    /// Nothing is cached on disk: responses contain patient data.
+    static func defaultURLSession() -> URLSession {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.httpCookieStorage = nil
+        c.timeoutIntervalForRequest = 30
+        return URLSession(configuration: c)
+    }
+
+    func setOnAuthExpired(_ handler: @escaping @Sendable () async -> Void) {
+        onAuthExpired = handler
+    }
+
+    // MARK: Calls
+
+    /// A call whose JSON response is decoded as `T`.
+    func send<T: Decodable>(_ method: HTTPMethod, _ path: String,
+                            query: [(String, String?)] = [],
+                            body: (any Encodable & Sendable)? = nil,
+                            auth: Auth = .session,
+                            timeout: TimeInterval? = nil) async throws -> T {
+        let data = try await data(method, path, query: query, body: body, auth: auth, timeout: timeout)
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            #if DEBUG
+            print("Could not decode \(T.self) from \(path): \(error)")
+            #endif
+            throw APIError(status: 0, message: "The server sent a reply this app does not understand.", body: data)
+        }
+    }
+
+    /// A call whose response body is returned as is (PDFs).
+    func data(_ method: HTTPMethod, _ path: String,
+              query: [(String, String?)] = [],
+              body: (any Encodable & Sendable)? = nil,
+              accept: String = "application/json",
+              auth: Auth = .session,
+              timeout: TimeInterval? = nil) async throws -> Data {
+        let payload = try body.map { try JSONEncoder().encode($0) }
+
+        func attempt(token: String?) async throws -> (Data, Int) {
+            var req = URLRequest(url: try await url(path, query))
+            req.httpMethod = method.rawValue
+            req.setValue(accept, forHTTPHeaderField: "Accept")
+            if let payload {
+                req.httpBody = payload
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            }
+            if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            if let timeout { req.timeoutInterval = timeout }
+            return try await perform(req)
+        }
+
+        let token: String?
+        switch auth {
+        case .session: token = tokens.state.accessToken
+        case .none: token = nil
+        case .token(let t): token = t
+        }
+
+        var (data, status) = try await attempt(token: token)
+        if status == 401, case .session = auth, tokens.state.refreshToken != nil {
+            switch await refresh(replacing: token) {
+            case .renewed(let fresh): (data, status) = try await attempt(token: fresh)
+            case .rejected: break // signed out; report the original 401
+            case .failed(let error): throw error
+            }
+        }
+        guard (200..<300).contains(status) else { throw APIError.from(status: status, body: data) }
+        return data
+    }
+
+    // MARK: Token renewal
+
+    private func refresh(replacing used: String?) async -> RefreshOutcome {
+        if let running = refreshTask { return await running.value }
+        let state = tokens.state
+        // Another request renewed the token while this one was in flight.
+        if let current = state.accessToken, current != used { return .renewed(current) }
+        guard let refreshToken = state.refreshToken else { return .rejected }
+
+        let task = Task { await renew(with: refreshToken) }
+        refreshTask = task
+        let outcome = await task.value
+        refreshTask = nil
+        return outcome
+    }
+
+    /// Signs the user out only when the server refuses the refresh token. Being
+    /// offline, or a server/forwarder error, leaves the session alone.
+    private func renew(with refreshToken: String) async -> RefreshOutcome {
+        do {
+            var req = URLRequest(url: try await url("/auth/refresh", []))
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONEncoder().encode(["refresh_token": refreshToken])
+            let (data, status) = try await perform(req)
+            if (200..<300).contains(status) {
+                let fresh = try JSONDecoder().decode(RefreshResponse.self, from: data).accessToken
+                tokens.update { if $0.refreshToken == refreshToken { $0.accessToken = fresh } }
+                return .renewed(fresh)
+            }
+            guard [400, 401, 403, 422].contains(status) else {
+                return .failed(.from(status: status, body: data))
+            }
+            var expired = false
+            tokens.update {
+                // Unless the user signed out or in again in the meantime.
+                if $0.refreshToken == refreshToken { $0 = .signedOut; expired = true }
+            }
+            if expired { await onAuthExpired() }
+            return .rejected
+        } catch let error as APIError {
+            return .failed(error)
+        } catch {
+            return .failed(APIError(status: 0, message: error.localizedDescription))
+        }
+    }
+
+    // MARK: Plumbing
+
+    private func perform(_ req: URLRequest) async throws -> (Data, Int) {
+        do {
+            let (data, response) = try await urlSession.data(for: req)
+            guard let http = response as? HTTPURLResponse else {
+                throw APIError(status: 0, message: "Unexpected reply from the server.")
+            }
+            return (data, http.statusCode)
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            throw APIError(status: 0, message: Self.describe(error))
+        }
+    }
+
+    private static func describe(_ error: URLError) -> String {
+        switch error.code {
+        case .timedOut: return "The clinic server took too long to answer."
+        case .notConnectedToInternet: return "This phone is offline."
+        case .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .dnsLookupFailed:
+            return "Could not reach the clinic server."
+        default: return error.localizedDescription
+        }
+    }
+
+    private func url(_ path: String, _ query: [(String, String?)]) async throws -> URL {
+        var base = await baseURL()
+        while base.hasSuffix("/") { base.removeLast() }
+        let pairs = query.compactMap { key, value in
+            value.map { "\(key.urlEscaped)=\($0.urlEscaped)" }
+        }
+        let qs = pairs.isEmpty ? "" : "?" + pairs.joined(separator: "&")
+        guard let url = URL(string: base + path + qs), url.host != nil else {
+            throw APIError(status: 0, message: "The server address is not valid: \(base)")
+        }
+        return url
+    }
+}
+
+extension String {
+    /// Percent-encoded for one query value or path segment. ("+" is escaped too:
+    /// in a query the server would read it as a space.)
+    var urlEscaped: String {
+        let allowed = CharacterSet(charactersIn:
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        return addingPercentEncoding(withAllowedCharacters: allowed) ?? self
+    }
+}
