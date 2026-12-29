@@ -110,7 +110,7 @@ struct Callout: View {
     var body: some View {
         Text(text)
             .font(Theme.Fonts.sans(13))
-            .foregroundStyle(tone == .bad ? Color(hex: 0xEA8B73) : tone.foreground)
+            .foregroundStyle(tone == .bad ? Color(hex: 0xFF96A1) : tone.foreground)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.Spacing.md)
             .surface(tone.background, radius: Theme.Radius.sm,

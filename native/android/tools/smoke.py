@@ -120,6 +120,10 @@ if any(t == "Continue here" for t, _, _ in nodes()):
 wait_for(lambda t: t == "Records", "the main screen after signing in", timeout=60)
 time.sleep(4)  # let the dashboard load its figures
 shot("home")
+for part in ("home-charts", "home-lower"):
+    adb("shell", "input", "swipe", "500", "1700", "500", "500", "500")
+    time.sleep(1)
+    shot(part)
 
 tap_text("Records")
 patient = wait_for(lambda t: "TESTPATIENT" in t, "today's seeded records")

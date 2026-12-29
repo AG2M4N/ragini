@@ -2,6 +2,6 @@
 <!-- Only what the system draws before Compose starts, and the launcher icon.
      Everything else is in theme/RaginiColors.kt. -->
 <resources>
-    <color name="ragini_bg">#FF0E0D0B</color>
-    <color name="ragini_accent">#FFE6A648</color>
+    <color name="ragini_bg">#FF000000</color>
+    <color name="ragini_accent">#FFF8E94A</color>
 </resources>

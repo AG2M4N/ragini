@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,7 +25,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -37,7 +35,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import ragini.core.RecordSummary
 import ragini.core.RecordsQuery
@@ -47,7 +44,6 @@ import ragini.core.indianNumber
 import ragini.core.isoDate
 import ragini.core.relativeTime
 import ragini.mobile.LocalAppState
-import ragini.mobile.components.ActionCard
 import ragini.mobile.components.Avatar
 import ragini.mobile.components.Badge
 import ragini.mobile.components.Card
@@ -128,7 +124,7 @@ fun DashboardScreen() {
         (stats.error ?: due.error)?.let { ErrorBox(it, onRetry = ::refresh) }
 
         if (isOwner) {
-            RevenueCard(
+            RevenueHero(
                 series = series,
                 start = start,
                 selected = selected,
@@ -139,6 +135,7 @@ fun DashboardScreen() {
                     windowStart = null
                 },
             )
+            RevenueTrend(series, selected)
         }
 
         // These follow the selected candle.
@@ -163,7 +160,10 @@ fun DashboardScreen() {
             )
         }
 
-        if (isOwner) MonthStats(series, dueRecords)
+        if (isOwner) {
+            MonthStats(series, dueRecords, discounts = stats.value?.totalDiscount)
+            stats.value?.let { DuesByAge(it) }
+        }
         NeedsAttention(stats.value)
         if (isOwner) RecentActivity(recent.value?.records, recent.error, recent::refresh)
     }
@@ -190,56 +190,11 @@ private fun ServerStatus(stats: LoadState<Stats>) {
 }
 
 @Composable
-private fun RevenueCard(
+private fun MonthStats(
     series: List<RevenuePoint>,
-    start: Int,
-    selected: Int,
-    isToday: Boolean,
-    onSelect: (Int) -> Unit,
-    onToday: () -> Unit,
+    dueRecords: List<RecordSummary>,
+    discounts: Double?,
 ) {
-    val point = series.getOrNull(selected)
-    Card {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = (if (isToday) "Today's revenue" else dayLabel(point?.date)).uppercase(),
-                style = RaginiText.mute.copy(letterSpacing = 1.2.sp),
-                modifier = Modifier.weight(1f),
-            )
-            if (!isToday) {
-                Text(
-                    text = "Today ›",
-                    color = RaginiColors.accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable(role = Role.Button, onClick = onToday),
-                )
-            }
-        }
-        Text(
-            text = buildAnnotatedString {
-                withStyle(SpanStyle(color = RaginiColors.paperMute, fontSize = 30.sp)) {
-                    append("₹")
-                }
-                append(indianNumber(point?.revenue ?: 0.0))
-            },
-            style = RaginiText.hero.copy(lineHeight = 56.sp, fontFeatureSettings = "tnum"),
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        if (series.size >= 2) {
-            CandleChart(
-                series = series,
-                start = start,
-                selected = selected,
-                onSelect = onSelect,
-                modifier = Modifier.padding(top = Spacing.md),
-            )
-        }
-    }
-}
-
-@Composable
-private fun MonthStats(series: List<RevenuePoint>, dueRecords: List<RecordSummary>) {
     val month = isoMonth()
     val points = series.filter { it.date.startsWith(month) }
     val revenue = points.sumOf { it.revenue }
@@ -262,17 +217,9 @@ private fun MonthStats(series: List<RevenuePoint>, dueRecords: List<RecordSummar
                 hint = countOf(unpaid.size),
                 tone = if (outstanding > 0) Tone.BAD else Tone.GOOD,
             )
-            Tile(
-                label = "Collection rate",
-                value = "${(rate * 100).roundToInt()}%",
-                hint = "collected ÷ payable",
-                tone = if (rate < 0.75) Tone.WARN else Tone.GOOD,
-            )
-        }
-        TileRow {
             Tile("Avg bill", shortRupees(average), "payable / bill")
-            Spacer(Modifier.weight(1f))
         }
+        CollectionCard(rate, collected, outstanding, discounts)
     }
 }
 
@@ -287,25 +234,28 @@ private fun NeedsAttention(stats: Stats?) {
     val dueCount = stats?.dueCount ?: 0
 
     Section("Needs attention", gap = Spacing.sm) {
-        ActionCard(
+        AttentionCard(
+            glyph = "✓",
+            color = RaginiColors.mint,
             count = ready,
             title = "Reports ready to send via WhatsApp",
             sub = "Patient phone present, report uploaded",
-            alert = ready > 0,
             onClick = { navigator.openTab(Tab.RECORDS) },
         )
-        ActionCard(
+        AttentionCard(
+            glyph = "!",
+            color = RaginiColors.violet,
             count = toReview,
             title = "Reports needing review",
             sub = "$pending pending · $mismatch mismatch · $stuck stuck",
-            alert = toReview > 0,
             onClick = { navigator.openTab(Tab.REPORTS) },
         )
-        ActionCard(
+        AttentionCard(
+            glyph = "₹",
+            color = RaginiColors.rose,
             count = dueCount,
             title = "Records with outstanding dues",
             sub = stats?.let { "${rupeeSign(it.totalDue)} unpaid" },
-            alert = dueCount > 0,
             onClick = { navigator.openTab(Tab.RECORDS) },
         )
     }
@@ -406,11 +356,7 @@ private fun Section(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(top = Spacing.sm)) {
-        Text(
-            text = label.uppercase(),
-            style = RaginiText.mute.copy(letterSpacing = 1.2.sp),
-            modifier = Modifier.padding(bottom = Spacing.sm),
-        )
+        CapsLabel(label, Modifier.padding(bottom = Spacing.sm))
         Column(verticalArrangement = Arrangement.spacedBy(gap), content = content)
     }
 }

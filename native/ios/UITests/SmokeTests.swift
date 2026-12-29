@@ -52,6 +52,10 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(recordsTab.waitForExistence(timeout: 30), "Did not reach the main screen after signing in")
         sleep(3) // let the dashboard load its figures
         shot("home")
+        app.swipeUp()
+        shot("home-charts")
+        app.swipeUp()
+        shot("home-lower")
 
         recordsTab.tap()
         let patient = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'TESTPATIENT'")).firstMatch

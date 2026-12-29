@@ -53,7 +53,7 @@ struct LoginView: View {
                 .font(Theme.Fonts.serif(20)).italic()
                 .foregroundStyle(Theme.Colors.accent)
                 .frame(width: 40, height: 40)
-                .surface(Color(hex: 0x1F1A12), radius: 10, border: Theme.Colors.border2)
+                .surface(Theme.Colors.cardAlt, radius: 10, border: Theme.Colors.border2)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Ragini Diagnostic")

@@ -5,42 +5,50 @@ import UIKit
 /// old app's theme.ts.
 enum Theme {
     enum Colors {
-        // Surfaces — warm charcoals
-        static let bg = Color(hex: 0x0E0D0B)
-        static let card = Color(hex: 0x15140F)
-        static let cardAlt = Color(hex: 0x1C1A14)
-        static let ink3 = Color(hex: 0x26231B)
-        static let ink4 = Color(hex: 0x322E23)
+        // Surfaces — pure black, with near-black cards
+        static let bg = Color(hex: 0x000000)
+        static let card = Color(hex: 0x0E0E10)
+        static let cardAlt = Color(hex: 0x16161A)
+        static let ink3 = Color(hex: 0x1F1F24)
+        static let ink4 = Color(hex: 0x2A2A31)
 
-        static let border = Color(hex: 0xF5EEDC, opacity: 0.07)
-        static let border2 = Color(hex: 0xF5EEDC, opacity: 0.12)
+        static let border = Color(hex: 0xFFFFFF, opacity: 0.08)
+        static let border2 = Color(hex: 0xFFFFFF, opacity: 0.14)
 
-        // Text — warm paper whites
-        static let paper = Color(hex: 0xF3ECDB)
-        static let paper2 = Color(hex: 0xD9D1BD)
-        static let paperDim = Color(hex: 0xA59D8A)
-        static let paperMute = Color(hex: 0x76705F)
+        // Text — white, stepping down through cool greys
+        static let paper = Color(hex: 0xFFFFFF)
+        static let paper2 = Color(hex: 0xD6D6DC)
+        static let paperDim = Color(hex: 0x9A9AA3)
+        static let paperMute = Color(hex: 0x66666F)
 
-        // Accent — saffron
-        static let accent = Color(hex: 0xE6A648)
-        static let accent2 = Color(hex: 0xF0BD6E)
-        static let accentDim = Color(hex: 0x8A6428)
-        static let accentSoft = Color(hex: 0xE6A648, opacity: 0.13)
+        // Accent — yellow; text on it is black
+        static let accent = Color(hex: 0xF8E94A)
+        static let accent2 = Color(hex: 0xFFF27A)
+        static let accentDim = Color(hex: 0x8F8526)
+        static let accentSoft = Color(hex: 0xF8E94A, opacity: 0.13)
         /// Text on an accent-coloured button.
-        static let onAccent = Color(hex: 0x1A1305)
+        static let onAccent = Color(hex: 0x000000)
 
-        /// Sage — paid, ready, online
-        static let good = Color(hex: 0x86B89C)
-        static let goodSoft = Color(hex: 0x86B89C, opacity: 0.13)
-        /// Terracotta — dues, errors
-        static let bad = Color(hex: 0xD8654A)
-        static let badSoft = Color(hex: 0xD8654A, opacity: 0.14)
-        /// Mustard — discount, attention
-        static let warn = Color(hex: 0xD6A851)
-        static let warnSoft = Color(hex: 0xD6A851, opacity: 0.13)
-        /// Dusty sky — sent
-        static let info = Color(hex: 0x7EA7C8)
-        static let infoSoft = Color(hex: 0x7EA7C8, opacity: 0.13)
+        /// Mint — paid, ready, online
+        static let good = Color(hex: 0x6EE7A0)
+        static let goodSoft = Color(hex: 0x6EE7A0, opacity: 0.13)
+        /// Coral — dues, errors
+        static let bad = Color(hex: 0xFF6B7A)
+        static let badSoft = Color(hex: 0xFF6B7A, opacity: 0.14)
+        /// Orange — discount, attention
+        static let warn = Color(hex: 0xFFB454)
+        static let warnSoft = Color(hex: 0xFFB454, opacity: 0.13)
+        /// Sky — sent
+        static let info = Color(hex: 0x6CC4FF)
+        static let infoSoft = Color(hex: 0x6CC4FF, opacity: 0.13)
+
+        // Blocks — solid, saturated fills for hero cards and charts. White or
+        // black text sits directly on them.
+        static let indigo = Color(hex: 0x3B2FD9)
+        static let indigoDeep = Color(hex: 0x2A1FB0)
+        static let violet = Color(hex: 0x8C6BFF)
+        static let mint = Color(hex: 0x5FCB8B)
+        static let rose = Color(hex: 0xF08BA0)
     }
 
     enum Spacing {

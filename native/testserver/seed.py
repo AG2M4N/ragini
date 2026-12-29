@@ -93,6 +93,46 @@ bookings = [
     booking(3, "MEENA TESTPATIENT", 61, "Female", [lft, tsh], received=1000, discount=150),
     booking(1, "OLD TESTPATIENT", 45, "Male", [tsh], received=0, days_ago=12),
 ]
+# A month of ordinary days behind them, so the dashboard's charts and the
+# dues-by-age figures have something to show. Fixed seed: the same every run.
+import random  # noqa: E402
+
+rng = random.Random(42)
+panels = [cbc, lft, tsh,
+          {"name": "Lipid Profile", "charge": 700, "sub_items": []},
+          {"name": "HbA1c", "charge": 550, "sub_items": []},
+          {"name": "Vitamin D", "charge": 1400, "sub_items": []}]
+history = []
+for days_ago in range(1, 30):
+    quiet = (today - timedelta(days=days_ago)).weekday() == 6      # Sundays
+    for n in range(rng.randint(0, 1) if quiet else rng.randint(2, 5)):
+        tests = rng.sample(panels, rng.randint(1, 3))
+        charged = sum(t["charge"] for t in tests)
+        roll = rng.random()
+        received = 0 if roll < 0.08 else charged // 2 if roll < 0.2 else charged
+        history.append(booking(101 + n, f"HISTORY PATIENT {days_ago:02d}-{n + 1}",
+                               rng.randint(19, 82), rng.choice(["Male", "Female"]),
+                               tests, received=received, days_ago=days_ago))
+import sqlite3  # noqa: E402
+
+for b in history:
+    record_id, _ = _db.upsert_record(cfg["db_path"], fernet, b, agent_id="seed",
+                                     processed_at=today.isoformat(timespec="seconds"))
+    # The server ages dues from when a record was created, and everything here
+    # is created this instant; backdate the row to its booking date.
+    booked = datetime.strptime(b["date"], "%d/%m/%Y").strftime("%Y-%m-%d 10:00:00")
+    with sqlite3.connect(cfg["db_path"]) as con:
+        con.execute("UPDATE records SET created_at = ? WHERE id = ?", (booked, record_id))
+
+# One long-standing due, so the 30+ days bucket is not empty.
+record_id, _ = _db.upsert_record(
+    cfg["db_path"], fernet,
+    booking(201, "LONGDUE PATIENT", 58, "Male", [panels[5]], received=400, days_ago=3),
+    agent_id="seed", processed_at=today.isoformat(timespec="seconds"))
+with sqlite3.connect(cfg["db_path"]) as con:
+    con.execute("UPDATE records SET created_at = ? WHERE id = ?",
+                (f"{today - timedelta(days=45):%Y-%m-%d} 10:00:00", record_id))
+
 ids = []
 for b in bookings:
     record_id, _ = _db.upsert_record(cfg["db_path"], fernet, b, agent_id="seed",
@@ -111,4 +151,4 @@ info_path.write_text(json.dumps({
         for i, b in zip(ids, bookings)
     ],
 }, indent=2))
-print(f"seeded {len(ids)} records and 2 users -> {info_path}")
+print(f"seeded {len(ids) + len(history) + 1} records and 2 users -> {info_path}")

@@ -84,6 +84,7 @@ struct DashboardView: View {
 
         if model.isOwner {
             hero(series: series, selected: selected, day: day, isToday: isToday)
+            RevenueTrendCard(series: series, selected: selected)
         }
 
         // The selected day's figures: they change with the chart.
@@ -100,15 +101,17 @@ struct DashboardView: View {
             LoadStateView(dues) { await loadDues() }
         }
 
-        if model.isOwner { monthStats(series) }
+        if model.isOwner {
+            monthStats(series, discounts: s.totalDiscount)
+            DuesByAgeCard(upTo7: s.dues0to7, upTo30: s.dues8to30, older: s.dues30plus)
+        }
     }
 
     private func hero(series: [RevenuePoint], selected: Int, day: RevenuePoint?, isToday: Bool) -> some View {
-        Card {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(isToday ? "Today's revenue" : Self.dayLabel(day?.date))
-                    .font(Theme.Fonts.sans(11)).tracking(1.2).textCase(.uppercase)
-                    .foregroundStyle(Theme.Colors.paperMute)
+                DashboardCaption(isToday ? "Today's revenue" : Self.dayLabel(day?.date),
+                                 color: Theme.Colors.paper.opacity(0.7))
                 Spacer(minLength: Theme.Spacing.sm)
                 if !isToday {
                     Button {
@@ -123,13 +126,16 @@ struct DashboardView: View {
                     .buttonStyle(.plain)
                 }
             }
-            (Text("₹").font(Theme.Fonts.serif(30)).foregroundStyle(Theme.Colors.paperMute)
+            (Text("₹").font(Theme.Fonts.serif(30)).foregroundStyle(Theme.Colors.paper.opacity(0.7))
                 + Text(indianNumber(day?.revenue ?? 0))
                 .font(Theme.Fonts.serif(48).monospacedDigit()).foregroundStyle(Theme.Colors.paper))
                 .tracking(-1.2)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .padding(.top, 6)
+            if let day, let before = DashboardFormat.previousRevenue(in: series, at: selected) {
+                ChangePill(now: day.revenue, before: before).padding(.top, 6)
+            }
             if series.count >= 2 {
                 RevenueCandleChart(series: series, start: start(in: series), selected: selected) {
                     select($0, in: series)
@@ -137,10 +143,11 @@ struct DashboardView: View {
                 .padding(.top, Theme.Spacing.md)
             }
         }
+        .modifier(HeroBlock())
     }
 
     @ViewBuilder
-    private func monthStats(_ series: [RevenuePoint]) -> some View {
+    private func monthStats(_ series: [RevenuePoint], discounts: Double) -> some View {
         let now = Date()
         let isoMonth = Self.format(now, "yyyy-MM")
         let points = series.filter { $0.date.hasPrefix(isoMonth) }
@@ -163,15 +170,9 @@ struct DashboardView: View {
                      value: due.map { "₹" + indianNumber($0.amount) } ?? "—",
                      hint: due.map { Self.records($0.count) },
                      tone: due.map { $0.amount > 0 ? .bad : .good } ?? .neutral)
-            StatTile(label: "Collection rate",
-                     value: rate.map { "\(Int(($0 * 100).rounded()))%" } ?? "—",
-                     hint: "collected ÷ payable",
-                     tone: rate.map { $0 < 0.75 ? .warn : .good } ?? .neutral)
-        }
-        tiles {
             StatTile(label: "Avg bill", value: "₹" + Self.short(average), hint: "payable / bill")
-            Color.clear
         }
+        CollectionCard(rate: rate, collected: collected, outstanding: due?.amount, discounts: discounts)
     }
 
     /// Unpaid balances of the records whose DD/MM/YYYY date matches; nil until loaded.
@@ -211,15 +212,15 @@ struct DashboardView: View {
         let review = s.reportsPending + s.reportsMismatch + s.reportsStuck
         sectionLabel("Needs attention")
         VStack(spacing: Theme.Spacing.sm) {
-            ActionCard(count: s.reportsReady, title: "Reports ready to send via WhatsApp",
-                       sub: "Patient phone present, report uploaded",
-                       alert: s.reportsReady > 0) { router.show(.records) }
-            ActionCard(count: review, title: "Reports needing review",
-                       sub: "\(s.reportsPending) pending · \(s.reportsMismatch) mismatch · \(s.reportsStuck) stuck",
-                       alert: review > 0) { router.show(.reports) }
-            ActionCard(count: s.dueCount, title: "Records with outstanding dues",
-                       sub: "₹\(indianNumber(s.totalDue)) unpaid",
-                       alert: s.dueCount > 0) { router.show(.records) }
+            AttentionCard(glyph: "✓", color: Theme.Colors.mint, count: s.reportsReady,
+                          title: "Reports ready to send via WhatsApp",
+                          sub: "Patient phone present, report uploaded") { router.show(.records) }
+            AttentionCard(glyph: "!", color: Theme.Colors.violet, count: review,
+                          title: "Reports needing review",
+                          sub: "\(s.reportsPending) pending · \(s.reportsMismatch) mismatch · \(s.reportsStuck) stuck") { router.show(.reports) }
+            AttentionCard(glyph: "₹", color: Theme.Colors.rose, count: s.dueCount,
+                          title: "Records with outstanding dues",
+                          sub: "₹\(indianNumber(s.totalDue)) unpaid") { router.show(.records) }
         }
     }
 
@@ -292,7 +293,7 @@ struct DashboardView: View {
         return format(date, "EEE, d MMM", locale: "en_IN")
     }
 
-    private static func format(_ date: Date, _ pattern: String, locale: String = "en_US_POSIX") -> String {
+    static func format(_ date: Date, _ pattern: String, locale: String = "en_US_POSIX") -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: locale)
         f.calendar = Calendar(identifier: .gregorian)

@@ -215,7 +215,7 @@ private fun Brand(modifier: Modifier = Modifier) {
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .background(Color(0xFF1F1A12), shape)
+                .background(RaginiColors.cardAlt, shape)
                 .border(Dp.Hairline, RaginiColors.border2, shape),
             contentAlignment = Alignment.Center,
         ) {
