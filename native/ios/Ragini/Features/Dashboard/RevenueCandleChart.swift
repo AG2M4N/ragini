@@ -181,11 +181,15 @@ private struct CandleDrawing: View, Animatable {
         // The bubble with the selected day's value slides from bar to bar, and
         // stays inside the chart's width.
         if let text, position > -0.5, position < Double(days.count) - 0.5 {
-            let left = min(max(Int(position.rounded(.down)), 0), days.count - 1)
-            let right = min(left + 1, days.count - 1)
-            let part = CGFloat(min(max(position - Double(left), 0), 1))
-            let top = barHeight(left) * (1 - part) + barHeight(right) * part
-            let bubble = CGRect(x: min(max(center(position) - bubbleSize.width / 2, 0), size.width - bubbleSize.width),
+            let x = min(max(center(position) - bubbleSize.width / 2, 0), size.width - bubbleSize.width)
+            // Above every bar it reaches over, not only its own: a taller
+            // neighbour would lose its top. A bar counts gradually as the
+            // bubble slides over it, so the bubble does not jump.
+            let top = days.indices.map { i -> CGFloat in
+                let gap = abs(center(Double(i)) - (x + bubbleSize.width / 2)) - bubbleSize.width / 2 - 11
+                return barHeight(i) * min(1, max(0, 1 - (gap + 2) / 10))
+            }.max() ?? 0
+            let bubble = CGRect(x: x,
                                 y: bottom - top - bubbleGap - bubbleSize.height,
                                 width: bubbleSize.width, height: bubbleSize.height)
             context.opacity = min(1, grow * 2)

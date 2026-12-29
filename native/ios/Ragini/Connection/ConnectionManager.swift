@@ -280,7 +280,8 @@ final class ConnectionManager {
             while !Task.isCancelled {
                 let status = try await TailnetNode.status()
                 guard !Task.isCancelled else { return }
-                let identity = [status.hostname, status.tailnet].filter { !$0.isEmpty }.joined(separator: " · ")
+                // Before the sign-in there is a name but no network.
+                let identity = status.tailnet.isEmpty ? "" : "\(status.hostname) · \(status.tailnet)"
                 if (tailscaleIdentity ?? "") != identity { tailscaleIdentity = identity.isEmpty ? nil : identity }
                 if status.state == "Running" {
                     notRunning = 0

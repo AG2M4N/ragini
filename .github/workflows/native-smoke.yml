@@ -177,6 +177,12 @@ jobs:
           TEST_RUNNER_RAGINI_PASS=$(jq -r .owner.password ../testserver/testserver.json)
           TEST_RUNNER_SHOTS_DIR="$RUNNER_TEMP/shots"
           mkdir -p "$TEST_RUNNER_SHOTS_DIR"
+          # The whole run is filmed: stills do not show the animations.
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b > /dev/null
+          xcrun simctl io "$device" recordVideo --codec h264 --force "$TEST_RUNNER_SHOTS_DIR/run.mp4" &
+          film=$!
+          trap 'kill -INT $film; wait $film || true' EXIT
           xcodebuild test \
             -project Ragini.xcodeproj \
             -scheme Ragini \
