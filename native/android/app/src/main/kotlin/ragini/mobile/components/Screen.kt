@@ -91,8 +91,9 @@ fun Screen(
 }
 
 /**
- * Background, keyboard insets, the coming in of its sections (see [entrance])
- * and pull-to-refresh. [content] has to scroll for the pull gesture to work.
+ * Keyboard insets, the coming in of its sections (see [entrance]) and
+ * pull-to-refresh. [content] has to scroll for the pull gesture to work. The
+ * background is up to what holds the screen: from tab to tab they overlap.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,10 +102,7 @@ fun ScreenFrame(
     onRefresh: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val modifier = Modifier
-        .fillMaxSize()
-        .background(RaginiColors.bg)
-        .imePadding()
+    val modifier = Modifier.fillMaxSize().imePadding()
     WithEntrance {
         if (onRefresh == null) {
             Box(modifier) { content() }

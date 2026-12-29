@@ -61,13 +61,14 @@ struct MainView: View {
 }
 
 /// The system switches tabs without a transition: this fades the new one in.
+/// Not from nothing, which on a black background would be a black flash.
 private struct TabFade: ViewModifier {
     let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
-            .opacity(active ? 1 : 0)
+            .opacity(active ? 1 : 0.45)
             .offset(y: active || reduceMotion ? 0 : 8)
             .animation(active ? Motion.standard : nil, value: active)
     }

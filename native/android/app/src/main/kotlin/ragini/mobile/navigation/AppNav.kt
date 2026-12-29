@@ -134,10 +134,11 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs(): Boo
 
 private fun NavGraphBuilder.tab(tab: Tab, content: @Composable () -> Unit) {
     composable(tab.route) {
+        // No background of its own: it would cover the tab before it while the
+        // content here has yet to fade in, and the screen would turn black.
         Box(
             Modifier
                 .fillMaxSize()
-                .background(RaginiColors.bg)
                 // The space of the bottom bar, which also covers this much of what
                 // the keyboard does.
                 .navigationBarsPadding()
