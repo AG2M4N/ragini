@@ -173,11 +173,24 @@ fun RecordsScreen() {
         if (day != null) all.sortedByDescending { serialSortValue(it.serialNo) } else all
     }
 
-    // The missing serials and the day's totals have their own request, so that
-    // the search and the filters do not change which records they see.
+    // Without a search or filter the list has all of the day, and with it the
+    // missing serials and the day's totals. Otherwise those need a request of
+    // their own; until it is answered, what the list said last still stands.
     val serialsDay = day ?: today
     val serialsDate = RecordDays.api(serialsDay)
-    val dayCheck = rememberLoad("serials/$serialsDate", refreshEveryMs = refreshEveryMs) {
+    val wholeDay = day != null && paidStatus.isEmpty() && reportStatus.isEmpty() &&
+        appliedSearch.isEmpty()
+    val listed = remember(listing, wholeDay) {
+        listing?.takeIf { wholeDay && !it.hasMore }
+            ?.let { DayCheck(missing = missingSerials(it.rows), records = it.rows) }
+    }
+    val lastListed = remember(serialsDate) { LastCheck() }
+    if (listed != null) lastListed.check = listed
+    val checked = rememberLoad(
+        key = "serials/$serialsDate",
+        refreshEveryMs = refreshEveryMs,
+        enabled = !wholeDay || listing?.hasMore == true,
+    ) {
         val page = api.records.list(RecordsQuery(date = serialsDate, limit = 500))
         DayCheck(
             missing = missingSerials(page.records),
@@ -189,7 +202,7 @@ fun RecordsScreen() {
         refreshing = records.refreshing,
         onRefresh = {
             records.refresh()
-            dayCheck.refresh()
+            checked.refresh()
         },
     ) {
         LazyColumn(
@@ -208,7 +221,7 @@ fun RecordsScreen() {
                     modifier = Modifier.entrance(0),
                 )
             }
-            val check = dayCheck.value
+            val check = listed ?: checked.value ?: lastListed.check
             // Not for a day with more records than one request returns.
             if (day != null && (check == null || check.records != null)) {
                 item(key = "summary") {
@@ -351,6 +364,10 @@ private class DayCheck(
     /** Null when the day has more records than one request returns. */
     val records: List<RecordSummary>?,
 )
+
+private class LastCheck {
+    var check: DayCheck? = null
+}
 
 private class Latest {
     var listing: Listing? = null

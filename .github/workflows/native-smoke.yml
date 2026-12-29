@@ -107,7 +107,10 @@ jobs:
         if: always()
         with:
           name: smoke-android-screenshots
-          path: ${{ runner.temp }}/shots
+          # The server's log shows which requests the app made.
+          path: |
+            ${{ runner.temp }}/shots
+            ${{ runner.temp }}/testserver.log
           if-no-files-found: warn
           retention-days: 14
 
@@ -195,6 +198,9 @@ jobs:
         if: always()
         with:
           name: smoke-ios-screenshots
-          path: ${{ runner.temp }}/shots
+          # The server's log shows which requests the app made.
+          path: |
+            ${{ runner.temp }}/shots
+            ${{ runner.temp }}/testserver.log
           if-no-files-found: warn
           retention-days: 14

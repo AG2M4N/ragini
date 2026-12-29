@@ -54,6 +54,12 @@ struct RecordsView: View {
         let missing: [Int]
         /// nil when the day has more records than one request returns.
         let summary: DaySummary?
+
+        init(date: String, records: [RecordSummary], total: Int) {
+            self.date = date
+            missing = RecordSerials.missing(in: records.map(\.serialNo))
+            summary = records.count >= total ? DaySummary(records) : nil
+        }
     }
 
     var body: some View {
@@ -92,7 +98,8 @@ struct RecordsView: View {
         }
         .polling(serialsDate, every: { refreshSeconds }) {
             serials.show("serials/\(serialsDate)")
-            await loadSerials()
+            // Otherwise the list brings it along.
+            if !isWholeDay { await loadSerials() }
         }
         .modalSheet(isPresented: $showPicker) { picker }
     }
@@ -273,6 +280,18 @@ struct RecordsView: View {
             } while fresh.hasMore && fresh.pages < (records.value?.pages ?? 1)
             return fresh
         }
+        guard isWholeDay, let listing else { return }
+        if listing.hasMore {
+            await loadSerials()
+        } else {
+            let check = DayCheck(date: serialsDate, records: listing.rows, total: listing.total)
+            await serials.load { check }
+        }
+    }
+
+    /// The list shows everything of one day: what the serials check needs too.
+    private var isWholeDay: Bool {
+        day != nil && paid == .all && report == nil && appliedSearch.isEmpty
     }
 
     /// Returns false when the page could not be fetched.
@@ -292,8 +311,8 @@ struct RecordsView: View {
         return try await model.api.records.list(q)
     }
 
-    // The missing-serials check and the day's totals have their own request, so
-    // that the search and the filters don't change which records they see.
+    // With a search or a filter, the missing-serials check and the day's totals
+    // have their own request, because the list no longer has all of the day.
 
     private var serialsDate: String { RecordDates.api(day ?? Date()) }
 
@@ -310,8 +329,7 @@ struct RecordsView: View {
         let date = serialsDate
         await serials.load {
             let page = try await model.api.records.list(RecordsQuery(date: date, limit: 500))
-            return DayCheck(date: date, missing: RecordSerials.missing(in: page.records.map(\.serialNo)),
-                            summary: page.records.count >= page.total ? DaySummary(page.records) : nil)
+            return DayCheck(date: date, records: page.records, total: page.total)
         }
     }
 }

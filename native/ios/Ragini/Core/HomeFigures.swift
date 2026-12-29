@@ -2,22 +2,50 @@ import Foundation
 
 /// Unpaid balances of one booking date, without saying whose they are.
 struct DayDues: Codable, Hashable, Sendable {
-    /// DD/MM/YYYY
+    /// YYYY-MM-DD
     let date: String
-    var amount: Double
+    @Amount var amount: Double
     var count: Int
 
     /// Adds up unpaid records by date.
     static func byDate(_ records: [RecordSummary]) -> [DayDues] {
         var days: [String: DayDues] = [:]
         for r in records {
-            guard let date = r.date, !date.isEmpty else { continue }
+            guard let slashed = r.date, !slashed.isEmpty else { continue }
+            let date = isoDate(slashed)
             var day = days[date] ?? DayDues(date: date, amount: 0, count: 0)
             day.amount += r.balance
             day.count += 1
             days[date] = day
         }
         return days.values.sorted { $0.date < $1.date }
+    }
+}
+
+/// The unpaid balances per date, with the totals the server gave at the time.
+struct UnpaidTotals: Codable, Hashable, Sendable {
+    /// While these stay the same, nothing has been paid or become due.
+    struct Basis: Codable, Hashable, Sendable {
+        let totalDue: Double
+        let dueCount: Int
+        let totalRecords: Int
+
+        init(_ s: Stats) {
+            totalDue = s.totalDue
+            dueCount = s.dueCount
+            totalRecords = s.totalRecords
+        }
+    }
+
+    let basis: Basis
+    let days: [DayDues]
+
+    /// Whether every unpaid record has to be downloaded again to add them up:
+    /// hundreds of kilobytes, so only when the totals say something changed —
+    /// and once an hour, for changes that leave the totals the same.
+    static func areOutdated(_ known: UnpaidTotals?, from: Date?, by stats: Stats, now: Date = Date()) -> Bool {
+        guard let known, let from else { return true }
+        return known.basis != Basis(stats) || now.timeIntervalSince(from) > 3600
     }
 }
 
@@ -29,7 +57,7 @@ struct HomeFigures: Codable, Equatable, Sendable {
     let userId: Int
     var stats: Stats?
     var statsAt: Date?
-    var dues: [DayDues]?
+    var dues: UnpaidTotals?
     var duesAt: Date?
 }
 

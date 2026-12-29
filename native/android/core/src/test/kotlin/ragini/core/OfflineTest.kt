@@ -169,7 +169,7 @@ class OfflineTest {
                 revenueSeries = listOf(RevenuePoint("2026-03-05", 900.0, 3)),
             ),
             statsAt = 1_000,
-            dues = duesByDay(unpaid),
+            dues = UnpaidTotals(Stats(totalDue = 650.5, dueCount = 4), duesByDay(unpaid), now = 2_000),
             duesAt = 2_000,
         )
         val json = saved.toJson()
@@ -177,6 +177,16 @@ class OfflineTest {
         for (secret in listOf("Asha", "Ravi", "Mira", "RDC", "9000000001", "41")) {
             assertFalse("$secret is in $json", json.contains(secret))
         }
+    }
+
+    @Test
+    fun unpaidRecordsAreCountedAgainOnlyWhenNeeded() {
+        val stats = Stats(totalRecords = 9, totalDue = 650.5, dueCount = 4)
+        val known = UnpaidTotals(stats, duesByDay(unpaid), now = 1_000)
+        assertFalse(known.isOutdated(stats, now = 60_000))
+        assertTrue(known.isOutdated(stats.copy(totalDue = 600.0), now = 60_000))
+        assertTrue(known.isOutdated(stats.copy(totalRecords = 10), now = 60_000))
+        assertTrue(known.isOutdated(stats, now = 4_000_000))
     }
 
     @Test

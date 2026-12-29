@@ -44,6 +44,7 @@ import ragini.core.RecordsQuery
 import ragini.core.RevenuePoint
 import ragini.core.Stats
 import ragini.core.UserRole
+import ragini.core.UnpaidTotals
 import ragini.core.duesByDay
 import ragini.core.indianNumber
 import ragini.core.relativeTime
@@ -86,6 +87,13 @@ private const val REFRESH_MS = 30_000L
 /** How many recent records are listed, and stood in for while they load. */
 private const val RECENT = 8
 
+/** The unpaid records as last added up. Read and written while loading, on any thread. */
+private class Counted(@Volatile var totals: UnpaidTotals?) {
+    /** The user asked for everything anew. */
+    @Volatile
+    var again = false
+}
+
 /**
  * The home tab. Revenue, the month's figures and recent activity are for owners
  * only; staff see today's dues and record count, and what needs attention.
@@ -105,14 +113,35 @@ fun DashboardScreen() {
     val recent = rememberLoad("records/recent", refreshEveryMs = REFRESH_MS, enabled = isOwner) {
         api.records.list(RecordsQuery(limit = RECENT)).records
     }
-    // The unpaid records are few enough to total per day here. Only the totals
-    // are kept: they go to disk, where no patient details may be.
-    val dues = rememberLoad(Snapshots.DUES, refreshEveryMs = REFRESH_MS) {
-        duesByDay(api.records.list(RecordsQuery(paidStatus = "due", limit = 500)).records)
+    // A server that is up to date says what is owed per day. From an older one
+    // every unpaid record has to be downloaded to add them up: hundreds of
+    // kilobytes, so only when the totals say that something has changed. Only
+    // the sums are kept: they go to disk, where no patient details may be.
+    val app = LocalAppState.current
+    val counted = remember { Counted(app.snapshots.get<UnpaidTotals>(Snapshots.DUES)?.value) }
+    val dues = rememberLoad(
+        key = Snapshots.DUES,
+        refreshEveryMs = REFRESH_MS,
+        enabled = stats.fresh && stats.value?.duesByDay == null,
+    ) {
+        val current = checkNotNull(stats.value)
+        val now = System.currentTimeMillis()
+        val known = counted.totals
+        if (known != null && !counted.again && !known.isOutdated(current, now)) {
+            known
+        } else {
+            val unpaid = api.records.list(RecordsQuery(paidStatus = "due", limit = 500)).records
+            UnpaidTotals(current, duesByDay(unpaid), now).also {
+                counted.totals = it
+                counted.again = false
+            }
+        }
     }
+    val owed = stats.value?.duesByDay ?: dues.value?.days
     fun refresh() {
         stats.refresh()
         recent.refresh()
+        counted.again = true
         dues.refresh()
     }
 
@@ -181,7 +210,7 @@ fun DashboardScreen() {
             }
 
             // These follow the selected day.
-            val dayDue = dues.value?.takeIf { series != null }?.let { known ->
+            val dayDue = owed?.takeIf { series != null }?.let { known ->
                 known.firstOrNull { it.date == point?.date } ?: DayDues("", 0.0, 0)
             }
             val dayName = if (isToday) "today" else "that day"
@@ -212,7 +241,7 @@ fun DashboardScreen() {
                     title = if (today.startsWith(month)) "this month" else monthName(month),
                     month = month,
                     series = series,
-                    dues = dues.value,
+                    dues = owed,
                     discounts = stats.value?.totalDiscount,
                     modifier = Modifier.entrance(5),
                 )

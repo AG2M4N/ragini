@@ -4,10 +4,10 @@ import java.util.WeakHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import ragini.core.DayDues
 import ragini.core.RecordSummary
 import ragini.core.SavedFigures
 import ragini.core.Stats
+import ragini.core.UnpaidTotals
 
 /** A value from the server and when it arrived, in milliseconds since 1970. */
 class Snapshot<out T : Any>(val value: T, val fetchedAt: Long)
@@ -103,7 +103,7 @@ class Snapshots internal constructor(private val scope: CoroutineScope) {
     private fun saveFigures() {
         val store = store ?: return
         val stats = get<Stats>(STATS)
-        val dues = get<List<DayDues>>(DUES)
+        val dues = get<UnpaidTotals>(DUES)
         val figures = SavedFigures(
             format = SavedFigures.FORMAT,
             userId = userId ?: return,

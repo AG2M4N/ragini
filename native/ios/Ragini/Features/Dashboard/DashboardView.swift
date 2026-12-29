@@ -9,7 +9,7 @@ struct DashboardView: View {
     /// Owner only.
     @State private var recent = Loader<[RecordSummary]>("recent")
     /// What is unpaid, per booking date.
-    @State private var dues = Loader<[DayDues]>(Snapshots.dues)
+    @State private var dues = Loader<UnpaidTotals>(Snapshots.dues)
     @State private var showMenu = false
     /// The day picked in the chart, as an index into the series; nil = today.
     @State private var selectedIndex: Int?
@@ -36,10 +36,10 @@ struct DashboardView: View {
     // MARK: Loading
 
     private func load() async {
-        async let a: Void = loadStats()
-        async let b: Void = loadDues()
-        async let c: Void = loadRecent()
-        _ = await (a, b, c)
+        async let recent: Void = loadRecent()
+        await loadStats()
+        await loadDues()
+        await recent
     }
 
     private func loadStats() async {
@@ -47,9 +47,14 @@ struct DashboardView: View {
     }
 
     private func loadDues() async {
-        await dues.load {
-            // A few hundred at most; only the sums are kept.
-            DayDues.byDate(try await model.api.records.list(RecordsQuery(paidStatus: "due", limit: 500)).records)
+        guard stats.isFresh, stats.error == nil, let s = stats.value else { return }
+        if let days = s.duesByDay {
+            await dues.load { UnpaidTotals(basis: .init(s), days: days) }
+        } else if Refresh.askedByUser || UnpaidTotals.areOutdated(dues.value, from: dues.fetchedAt, by: s) {
+            await dues.load {
+                let unpaid = try await model.api.records.list(RecordsQuery(paidStatus: "due", limit: 500)).records
+                return UnpaidTotals(basis: .init(s), days: DayDues.byDate(unpaid))
+            }
         }
     }
 
@@ -98,7 +103,7 @@ struct DashboardView: View {
 
         // The selected day's figures: they change with the chart.
         let when = isToday ? "today" : "that day"
-        let due = total(where: { isoDate($0) == day?.date })
+        let due = total(where: { $0 == day?.date })
         tiles(3) {
             StatTile(label: "Outstanding",
                      value: due.map { "₹" + indianNumber($0.amount) } ?? "—",
@@ -174,9 +179,8 @@ struct DashboardView: View {
         let points = series.filter { $0.date.hasPrefix(isoMonth) }
         let revenue = points.reduce(0) { $0 + $1.revenue }
         let bills = points.reduce(0) { $0 + $1.bookings }
-        let slashMonth = Self.format(now, "MM/yyyy")
         // nil until the unpaid records have arrived: what follows from them is unknown.
-        let due = total(where: { $0.dropFirst(3) == slashMonth })
+        let due = total(where: { $0.hasPrefix(isoMonth) })
         let collected = due.map { max(0, revenue - $0.amount) }
         let rate = collected.map { revenue > 0 ? $0 / revenue : 0 }
         let average = bills > 0 ? (revenue / Double(bills)).rounded() : 0
@@ -197,9 +201,9 @@ struct DashboardView: View {
             .entrance(6)
     }
 
-    /// Unpaid balances of the records whose DD/MM/YYYY date matches; nil until loaded.
+    /// Unpaid balances of the days that match; nil until loaded.
     private func total(where matches: (String) -> Bool) -> (amount: Double, count: Int)? {
-        guard let days = dues.value else { return nil }
+        guard let days = dues.value?.days else { return nil }
         let hits = days.filter { matches($0.date) }
         return (hits.reduce(0) { $0 + $1.amount }, hits.reduce(0) { $0 + $1.count })
     }

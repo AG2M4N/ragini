@@ -80,7 +80,7 @@ final class Snapshots {
         guard let userId else { return }
         var figures = HomeFigures(userId: userId)
         if let s: Saved<Stats> = value(Self.stats) { figures.stats = s.value; figures.statsAt = s.at }
-        if let d: Saved<[DayDues]> = value(Self.dues) { figures.dues = d.value; figures.duesAt = d.at }
+        if let d: Saved<UnpaidTotals> = value(Self.dues) { figures.dues = d.value; figures.duesAt = d.at }
         let copy = figures
         Self.disk.async {
             guard var url = Self.file, let data = try? JSONEncoder().encode(copy) else { return }

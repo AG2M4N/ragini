@@ -92,6 +92,59 @@ actor APIClient {
               accept: String = "application/json",
               auth: Auth = .session,
               timeout: TimeInterval? = nil) async throws -> Data {
+        guard method == .get, case .session = auth else {
+            // What was read before a change must not pass for what is there after it.
+            reads = [:]
+            defer { reads = [:] }
+            return try await fetch(method, path, query: query, body: body, accept: accept, auth: auth, timeout: timeout)
+        }
+        let key = ([path, accept] + query.map { "\($0)=\($1 ?? "")" }).joined(separator: "\n")
+        return try await shareRead(key) {
+            try await self.fetch(method, path, query: query, body: body, accept: accept, auth: auth, timeout: timeout)
+        }
+    }
+
+    // MARK: Identical reads
+
+    /// A read on its way, and how many callers are waiting for it.
+    private struct Read {
+        let id = UUID()
+        let task: Task<Data, Error>
+        var callers = 0
+    }
+
+    private var reads: [String: Read] = [:]
+
+    /// Asking twice for the same thing at the same time gets one request and one
+    /// answer: every request counts when it goes through a relay.
+    private func shareRead(_ key: String, _ fetch: @escaping @Sendable () async throws -> Data) async throws -> Data {
+        var read = reads[key] ?? Read(task: Task { try await fetch() })
+        read.callers += 1
+        reads[key] = read
+        let id = read.id, task = read.task
+        let result = await withTaskCancellationHandler {
+            await task.result
+        } onCancel: {
+            Task { await self.leave(key, id) }
+        }
+        if reads[key]?.id == id { reads[key] = nil }
+        try Task.checkCancellation()
+        return try result.get()
+    }
+
+    /// One caller has lost interest; when it was the last, the request stops.
+    private func leave(_ key: String, _ id: UUID) {
+        guard reads[key]?.id == id else { return }
+        reads[key]?.callers -= 1
+        if reads[key]?.callers == 0 {
+            reads[key]?.task.cancel()
+            reads[key] = nil
+        }
+    }
+
+    private func fetch(_ method: HTTPMethod, _ path: String, query: [(String, String?)],
+                       body: (any Encodable & Sendable)?, accept: String, auth: Auth,
+                       timeout: TimeInterval?) async throws -> Data {
         let payload = try body.map { try JSONEncoder().encode($0) }
 
         func attempt(token: String?) async throws -> (Data, Int) {

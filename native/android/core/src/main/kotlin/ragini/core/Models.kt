@@ -203,6 +203,8 @@ data class Stats(
     @SerialName("dues_8_30") val dues8To30: Double = 0.0,
     @SerialName("dues_30_plus") val dues30Plus: Double = 0.0,
     @SerialName("revenue_series") val revenueSeries: List<RevenuePoint> = emptyList(),
+    /** What is owed per booking date; null from a server that is not up to date. */
+    @SerialName("dues_by_day") val duesByDay: List<DayDues>? = null,
 )
 
 @Serializable

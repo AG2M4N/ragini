@@ -98,6 +98,17 @@ final class LiveServerTests: XCTestCase {
         XCTAssertEqual(stats.revenueSeries.count, 30)
     }
 
+    /// The server's dues per day are what adding up the unpaid records gives.
+    func testDuesByDayMatchTheUnpaidRecords() async throws {
+        let s = try await server.signedIn(as: server.owner)
+        let stats = try await s.api.stats.get()
+        let byServer = try XCTUnwrap(stats.duesByDay)
+        let unpaid = try await s.api.records.list(RecordsQuery(paidStatus: "due", limit: 500)).records
+        let first = try XCTUnwrap(byServer.first).date
+        XCTAssertFalse(byServer.isEmpty)
+        XCTAssertEqual(byServer, DayDues.byDate(unpaid).filter { $0.date >= first })
+    }
+
     func testContactUpdateRoundTrips() async throws {
         let s = try await server.signedIn(as: server.staff)
         let id = try XCTUnwrap(server.records.first).id

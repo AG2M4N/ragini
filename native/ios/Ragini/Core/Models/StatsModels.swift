@@ -38,6 +38,8 @@ struct Stats: Codable, Hashable, Sendable {
     @Amount var dues30plus: Double
     /// One point per day, oldest first, ending today.
     var revenueSeries: [RevenuePoint]
+    /// What is owed per booking date; nil from a server that is not up to date.
+    var duesByDay: [DayDues]?
 
     enum CodingKeys: String, CodingKey {
         case totalRecords = "total_records"
@@ -60,6 +62,7 @@ struct Stats: Codable, Hashable, Sendable {
         case dues8to30 = "dues_8_30"
         case dues30plus = "dues_30_plus"
         case revenueSeries = "revenue_series"
+        case duesByDay = "dues_by_day"
     }
 }
 

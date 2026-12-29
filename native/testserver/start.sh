@@ -26,4 +26,4 @@ cp -R "$repo/server/assets" "$work/assets"
 "$python" "$here/seed.py" "$work" "$port" "$info"
 
 cd "$work"
-RAGINI_ENV=test "$python" -m uvicorn server:app --host 127.0.0.1 --port "$port" --log-level warning
+RAGINI_ENV=test "$python" -m uvicorn server:app --host 127.0.0.1 --port "$port" --log-level info --no-use-colors

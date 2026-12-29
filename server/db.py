@@ -1051,7 +1051,9 @@ def get_stats(db_path: str, revenue_days: int = 30) -> dict:
         SELECT
           substr(date,7,4)||'-'||substr(date,4,2)||'-'||substr(date,1,2) AS iso,
           SUM(total_charged - COALESCE(discount,0)) AS revenue,
-          COUNT(*) AS bookings
+          COUNT(*) AS bookings,
+          SUM(CASE WHEN balance > 0 THEN balance ELSE 0 END) AS due,
+          SUM(CASE WHEN balance > 0 THEN 1 ELSE 0 END) AS due_count
         FROM records
         WHERE date IS NOT NULL AND length(date) = 10
         GROUP BY iso
@@ -1067,6 +1069,15 @@ def get_stats(db_path: str, revenue_days: int = 30) -> dict:
         rev, bk = by_day.get(iso, (0, 0))
         series.append({"date": iso, "revenue": rev, "bookings": bk})
     result["revenue_series"] = series
+
+    # What is still owed for the bookings of each day the apps show (the series,
+    # and the current month, which can begin a day earlier). Without this they
+    # have to download every unpaid record just to add it up.
+    first = min(today.replace(day=1), today - dt.timedelta(days=revenue_days - 1)).isoformat()
+    result["dues_by_day"] = [
+        {"date": r[0], "amount": r[3], "count": r[4]}
+        for r in sorted(rows, key=lambda r: r[0]) if r[4] and first <= r[0] <= today.isoformat()
+    ]
 
     return result
 
