@@ -166,28 +166,36 @@ func Proxy(targetBaseURL string) (string, error) {
 	return p.baseURL(), nil
 }
 
-// Resume must be called when the app returns to the foreground. iOS takes
-// listening sockets away from a suspended app, which leaves the forwarder's
-// port dead; this reopens it (on the same port when the system allows, so the
-// base URL usually does not change) and nudges Tailscale to re-check its own
-// connections. It returns the current base URL for targetBaseURL, or "" if
-// there is no forwarder for it.
+// Resume must be called when the app returns to the foreground, and may be
+// called whenever the app suspects the connection. iOS takes listening sockets
+// away from a suspended app, which leaves the forwarder's port dead; this
+// reopens it (on the same port when the system allows, so the base URL usually
+// does not change) and nudges Tailscale to re-check its own sockets.
+//
+// A forwarder that still answers is left completely alone: reopening it would
+// cut off every request in progress. It returns the current base URL for
+// targetBaseURL, or "" if there is no forwarder for it.
 func Resume(targetBaseURL string) string {
 	mu.Lock()
 	defer mu.Unlock()
+	p, ok := proxies[targetBaseURL]
+	if ok && p.alive() {
+		return p.baseURL()
+	}
+	// Either nothing is being forwarded yet, or the system closed our socket —
+	// and then the node's own sockets went the same way.
 	if lc != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		_ = lc.DebugAction(ctx, "rebind")
 		cancel()
 	}
-	p, ok := proxies[targetBaseURL]
 	if !ok {
 		return ""
 	}
 	if err := p.reopen(); err != nil {
 		logs.logf("tailnet: reopening forwarder: %v", err)
 	} else {
-		logs.logf("tailnet: forwarder reopened on port %d", p.port)
+		logs.logf("tailnet: the forwarder's socket was gone; reopened on port %d", p.port)
 	}
 	return p.baseURL()
 }
@@ -302,6 +310,19 @@ func (p *proxy) listen(port int) error {
 	p.hs = &http.Server{Handler: p.handler, ReadHeaderTimeout: 15 * time.Second}
 	go p.hs.Serve(ln)
 	return nil
+}
+
+// alive reports whether the forwarder's port still accepts connections.
+func (p *proxy) alive() bool {
+	if p.hs == nil {
+		return false
+	}
+	c, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", p.port), 300*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
 }
 
 // reopen replaces the listening socket, keeping the port if it can.

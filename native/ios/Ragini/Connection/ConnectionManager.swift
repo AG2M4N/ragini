@@ -64,6 +64,7 @@ final class ConnectionManager {
     @ObservationIgnored private var followTask: Task<Void, Never>?
     @ObservationIgnored private var recheckTask: Task<Void, Never>?
     @ObservationIgnored private var repairTask: Task<Bool, Never>?
+    @ObservationIgnored private var lastRepair = Date.distantPast
     /// This phone's name and the Tailscale network it joined, once known —
     /// shown so that a sign-in to the wrong network is easy to spot.
     private(set) var tailscaleIdentity: String?
@@ -137,6 +138,9 @@ final class ConnectionManager {
     /// attempt.
     func repair() async -> Bool {
         if let repairTask { return await repairTask.value }
+        // One attempt every so often: if the server itself is down, repeating
+        // this for every failed request would only add delay and traffic.
+        guard Date().timeIntervalSince(lastRepair) > 10 else { return false }
         let task = Task { @MainActor [weak self] () -> Bool in
             guard let self, self.started else { return false }
             self.recheck()
@@ -146,6 +150,7 @@ final class ConnectionManager {
         repairTask = task
         let repaired = await task.value
         repairTask = nil
+        lastRepair = Date()
         return repaired
     }
 
