@@ -133,9 +133,10 @@ shot("records")
 tap(patient)
 wait_for(lambda t: t.lower() == "total charged", "the record's financial summary")
 shot("record-detail")
-adb("shell", "input", "swipe", "500", "1600", "500", "500", "400")
-time.sleep(1)
-shot("record-detail-lower")
+for part in ("record-detail-middle", "record-detail-lower"):
+    adb("shell", "input", "swipe", "500", "1700", "500", "500", "500")
+    time.sleep(1)
+    shot(part)
 adb("shell", "input", "keyevent", "4")  # Back
 
 tap_text("Reports")

@@ -139,6 +139,12 @@ for b in bookings:
                                      processed_at=today.isoformat(timespec="seconds"))
     ids.append(record_id)
 
+# Contact details on one of today's patients, so the record page has some to show.
+with sqlite3.connect(cfg["db_path"]) as con:
+    con.execute(
+        "UPDATE records SET phone_number = ?, whatsapp_flag = 1, expected_report_time = ? WHERE id = ?",
+        ("+91 98765 00003", "5 PM today", ids[2]))
+
 info_path.write_text(json.dumps({
     "baseUrl": f"http://127.0.0.1:{port}",
     "owner": OWNER,

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Filter pill.
+/// Selectable pill: filters, connection mode.
 struct Chip: View {
     let title: String
     let on: Bool
@@ -15,12 +15,12 @@ struct Chip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(Theme.Fonts.sans(12, on ? .semibold : .regular))
-                .foregroundStyle(on ? Theme.Colors.accent2 : Theme.Colors.paper2)
+                .font(Theme.Fonts.sans(12, on ? .bold : .regular))
+                .foregroundStyle(on ? Theme.Colors.onAccent : Theme.Colors.paper2)
                 .lineLimit(1)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 30)
-                .background(on ? Theme.Colors.accentSoft : Theme.Colors.cardAlt, in: Capsule())
+                .background(on ? Theme.Colors.accent : Theme.Colors.cardAlt, in: Capsule())
                 .overlay(Capsule().strokeBorder(on ? .clear : Theme.Colors.border2, lineWidth: 1))
                 .contentShape(Capsule())
         }

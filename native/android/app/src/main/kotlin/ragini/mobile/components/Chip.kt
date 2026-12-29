@@ -30,7 +30,7 @@ fun Chip(
         modifier = modifier
             .height(30.dp)
             .clip(CircleShape)
-            .background(if (on) RaginiColors.accentSoft else RaginiColors.cardAlt)
+            .background(if (on) RaginiColors.accent else RaginiColors.cardAlt)
             .border(1.dp, if (on) Color.Transparent else RaginiColors.border2, CircleShape)
             .selectable(selected = on, onClick = onClick)
             .padding(horizontal = 12.dp),
@@ -38,9 +38,9 @@ fun Chip(
     ) {
         Text(
             text = text,
-            color = if (on) RaginiColors.accent2 else RaginiColors.paper2,
+            color = if (on) RaginiColors.onAccent else RaginiColors.paper2,
             fontSize = 12.sp,
-            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,
         )
     }

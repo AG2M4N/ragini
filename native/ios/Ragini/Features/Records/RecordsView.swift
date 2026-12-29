@@ -16,7 +16,7 @@ struct RecordsView: View {
     @State private var showPicker = false
 
     @State private var records = Loader<Listing>()
-    @State private var serials = Loader<DaySerials>()
+    @State private var serials = Loader<DayCheck>()
 
     private static let pageSize = 100
     private static let refreshSeconds = 5.0
@@ -45,23 +45,22 @@ struct RecordsView: View {
         }
     }
 
-    private struct DaySerials {
+    /// What the whole of one day says, whatever the search and filters are.
+    private struct DayCheck {
         let date: String
         let missing: [Int]
+        /// nil when the day has more records than one request returns.
+        let summary: DaySummary?
     }
 
     var body: some View {
         Screen(title: "Records", crumb: crumb, onRefresh: refresh) {
-            if let serials = serials.value, serials.date == serialsDate {
-                MissingSerials(missing: serials.missing, day: serialsDayLabel)
-            }
-            TextInput(text: $search, placeholder: "Search patient name, ID or serial…")
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-            dateStepper
+            if day != nil, let summary = dayCheck?.summary { DaySummaryStrip(summary: summary) }
+            SearchField(text: $search)
+            dateControl
             Hairline(color: Theme.Colors.border2)
             filters
+            if let check = dayCheck { MissingSerials(missing: check.missing, day: serialsDayLabel) }
             list
         }
         .task(id: search) {
@@ -87,41 +86,46 @@ struct RecordsView: View {
         return records.error == nil ? "Loading…" : nil
     }
 
-    private var dateStepper: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Date").textStyle(.label)
-            HStack(spacing: 6) {
-                StepperPill(on: day == nil) { day = nil } label: {
-                    Text("All").padding(.horizontal, 14)
-                }
+    private var dateControl: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            Chip("All", on: day == nil) { day = nil }
                 .accessibilityLabel("All dates")
-                StepperPill { step(-1) } label: {
-                    Image(systemName: "chevron.left").foregroundStyle(Theme.Colors.accent).frame(width: 34)
-                }
-                .accessibilityLabel("Previous day")
-                StepperPill { showPicker = true } label: {
+            HStack(spacing: 0) {
+                arrow("chevron.left", "Previous day", enabled: true) { step(-1) }
+                Button { showPicker = true } label: {
                     Text(day.map(RecordDates.stepperLabel) ?? "All dates")
-                        .fontWeight(.medium)
-                        .foregroundStyle(Theme.Colors.paper)
+                        .font(Theme.Fonts.sans(14, .bold))
+                        .foregroundStyle(isToday ? Theme.Colors.accent : Theme.Colors.paper)
+                        .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
                 }
-                .accessibilityHint("Opens the calendar")
-                StepperPill { step(1) } label: {
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(canStepForward ? Theme.Colors.accent : Theme.Colors.border2)
-                        .frame(width: 34)
-                }
-                .disabled(!canStepForward)
-                .accessibilityLabel("Next day")
-                StepperPill { showPicker = true } label: {
-                    Image(systemName: "calendar").foregroundStyle(Theme.Colors.paper2).frame(width: 34)
-                }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Choose a date")
+                .accessibilityValue(day.map(RecordDates.stepperLabel) ?? "All dates")
+                arrow("chevron.right", "Next day", enabled: canStepForward) { step(1) }
             }
+            .frame(height: 44)
+            .background(Theme.Colors.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.Colors.border2, lineWidth: 1))
         }
     }
+
+    private func arrow(_ symbol: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(enabled ? Theme.Colors.accent : Theme.Colors.paperMute)
+                .frame(width: 48, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+
+    private var isToday: Bool { day.map(Calendar.current.isDateInToday) ?? false }
 
     @ViewBuilder
     private var picker: some View {
@@ -161,7 +165,7 @@ struct RecordsView: View {
             } else {
                 LazyVStack(spacing: Theme.Spacing.sm) {
                     ForEach(sorted(listing.rows)) { r in
-                        Button { router.open(.recordDetail(id: r.id)) } label: { RecordRow(r: r) }
+                        Button { router.open(.recordDetail(id: r.id)) } label: { RecordRow(r: r, showsDate: day == nil) }
                             .buttonStyle(RecordRowStyle())
                     }
                     if listing.hasMore {
@@ -260,10 +264,14 @@ struct RecordsView: View {
         return try await model.api.records.list(q)
     }
 
-    // The missing-serials check has its own request, so that the search and the
-    // filters don't change which serials it sees.
+    // The missing-serials check and the day's totals have their own request, so
+    // that the search and the filters don't change which records they see.
 
     private var serialsDate: String { RecordDates.api(day ?? Date()) }
+
+    private var dayCheck: DayCheck? {
+        serials.value.flatMap { $0.date == serialsDate ? $0 : nil }
+    }
 
     private var serialsDayLabel: String {
         let day = day ?? Date()
@@ -274,7 +282,8 @@ struct RecordsView: View {
         let date = serialsDate
         await serials.load {
             let page = try await model.api.records.list(RecordsQuery(date: date, limit: 500))
-            return DaySerials(date: date, missing: RecordSerials.missing(in: page.records.map(\.serialNo)))
+            return DayCheck(date: date, missing: RecordSerials.missing(in: page.records.map(\.serialNo)),
+                            summary: page.records.count >= page.total ? DaySummary(page.records) : nil)
         }
     }
 }
@@ -283,33 +292,33 @@ struct RecordsView: View {
 
 private struct RecordRow: View {
     let r: RecordSummary
+    let showsDate: Bool
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Avatar(name: r.patientName, size: 36)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(r.patientName.nonEmpty ?? "—")
-                    .font(Theme.Fonts.sans(14, .medium))
-                    .foregroundStyle(Theme.Colors.paper)
-                meta.textStyle(.mute)
-                if let phone = r.phoneNumber.nonEmpty {
-                    Text("📞 \(phone)").textStyle(.mute)
-                }
-            }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        let due = r.balance > 0
+        HStack(alignment: .top, spacing: Theme.Spacing.md) {
+            Text(mark)
+                // Fixed: the square does not grow with the phone's text size.
+                .font(.custom("Georgia", fixedSize: mark.count <= 3 ? 20 : mark.count == 4 ? 16 : 11).bold())
+                .foregroundStyle(due ? Theme.Colors.bad : Theme.Colors.good)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .padding(.horizontal, 4)
+                .frame(width: 46, height: 46)
+                .background(due ? Theme.Colors.badSoft : Theme.Colors.goodSoft,
+                            in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+                .accessibilityLabel(r.serialNo.nonEmpty.map { "Serial \($0)" } ?? "No serial")
 
-            VStack(alignment: .trailing, spacing: 4) {
-                Text("₹" + indianNumber(r.payable))
-                    .font(Theme.Fonts.sans(13).monospacedDigit())
+            VStack(alignment: .leading, spacing: 4) {
+                Text(r.patientName.nonEmpty ?? "—")
+                    .font(Theme.Fonts.sans(16, .semibold))
                     .foregroundStyle(Theme.Colors.paper)
-                if r.balance > 0 {
-                    Text("Due ₹" + indianNumber(r.balance))
-                        .font(Theme.Fonts.sans(11).monospacedDigit())
-                        .foregroundStyle(Theme.Colors.bad)
-                }
-                HStack(spacing: 4) {
-                    Badge(r.balance == 0 ? "Paid" : "Due", tone: r.balance == 0 ? .good : .bad, dot: true)
+                    .lineLimit(2)
+                Text(meta)
+                    .font(Theme.Fonts.mono(11))
+                    .foregroundStyle(Theme.Colors.paperDim)
+                RecordsWrapLayout {
+                    Badge(due ? "Due ₹" + indianNumber(r.balance) : "Paid", tone: due ? .bad : .good, dot: true)
                     if r.reportSent {
                         Badge("Sent", tone: .info, dot: true)
                     } else if r.reportReady {
@@ -318,77 +327,173 @@ private struct RecordRow: View {
                         Badge("Pending", dot: true)
                     }
                 }
-                Text(relativeTime(r.updatedAt))
-                    .font(Theme.Fonts.sans(10))
-                    .foregroundStyle(Theme.Colors.paperMute)
+                .padding(.top, 4)
             }
-            .fixedSize()
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            WidthCap(max: 110) {
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text("₹" + indianNumber(r.payable))
+                        .font(Theme.Fonts.serif(17))
+                        .foregroundStyle(Theme.Colors.paper)
+                    Text(relativeTime(r.updatedAt)).textStyle(.mute)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            }
         }
-        .padding(Theme.Spacing.md)
+        .padding(14)
         .accessibilityElement(children: .combine)
     }
 
-    private var meta: Text {
-        let serial = Text("Sl# \(r.serialNo ?? "—")")
-            .font(Theme.Fonts.sans(11.5, .bold)).foregroundStyle(Theme.Colors.paper)
-        let patient = Text(r.patientId ?? "").font(Theme.Fonts.mono(11))
-        return serial + Text("   ·   ") + patient + Text("  ·  \(r.date ?? "")")
+    /// What the square shows.
+    private var mark: String { r.serialNo.nonEmpty ?? Avatar.initials(r.patientName) }
+
+    private var meta: String {
+        [r.patientId.nonEmpty ?? "—", showsDate ? r.date.nonEmpty : nil].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// As wide as its one child wants to be, up to `max`.
+private struct WidthCap: Layout {
+    let max: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let ideal = child.sizeThatFits(.unspecified)
+        return ideal.width <= max ? ideal : child.sizeThatFits(ProposedViewSize(width: max, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
 private struct RecordRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .surface(configuration.isPressed ? Theme.Colors.cardAlt : Theme.Colors.card)
+            .surface(configuration.isPressed ? Theme.Colors.cardAlt : Theme.Colors.card, radius: Theme.Radius.lg)
             .contentShape(Rectangle())
     }
 }
 
 // MARK: - Pieces
 
+private struct DaySummary {
+    let bookings: Int
+    let billed: Double
+    let due: Double
+
+    init(_ records: [RecordSummary]) {
+        bookings = records.count
+        billed = records.reduce(0) { $0 + $1.payable }
+        due = records.reduce(0) { $0 + max(0, $1.balance) }
+    }
+}
+
+/// The chosen day at a glance: bookings, money billed, money still due.
+private struct DaySummaryStrip: View {
+    let summary: DaySummary
+
+    var body: some View {
+        let settled = summary.due == 0
+        HStack(spacing: Theme.Spacing.sm) {
+            block(indianNumber(summary.bookings), "Bookings", color: Theme.Colors.paper,
+                  caption: Theme.Colors.paper.opacity(0.75), fill: Theme.Colors.indigo)
+            block("₹" + indianNumber(summary.billed), "Billed", color: Theme.Colors.paper,
+                  caption: Theme.Colors.paperDim, fill: Theme.Colors.card, border: Theme.Colors.border2)
+            block("₹" + indianNumber(summary.due), settled ? "All paid" : "Due",
+                  color: settled ? Theme.Colors.good : Theme.Colors.bad,
+                  caption: settled ? Theme.Colors.good : Theme.Colors.bad,
+                  fill: settled ? Theme.Colors.goodSoft : Theme.Colors.badSoft)
+        }
+    }
+
+    private func block(_ value: String, _ label: String, color: Color, caption: Color, fill: Color,
+                       border: Color = .clear) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(value)
+                .font(Theme.Fonts.serif(value.count > 9 ? 14 : value.count > 7 ? 17 : 20))
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            BlockCaption(label, color: caption)
+        }
+        .padding(.horizontal, Theme.Spacing.md)
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .surface(fill, border: border, lineWidth: 1)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct SearchField: View {
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Theme.Colors.paperDim)
+                .accessibilityHidden(true)
+            TextField("", text: $text, prompt: Text("Search patient name, ID or serial…")
+                .foregroundStyle(Theme.Colors.paperDim))
+                .font(Theme.Fonts.sans(14))
+                .foregroundStyle(Theme.Colors.paper)
+                .tint(Theme.Colors.accent)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($focused)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Theme.Colors.paperDim)
+                        .frame(width: 44, height: 46)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, -14)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 46)
+        .surface(Theme.Colors.cardAlt, radius: Theme.Radius.lg, border: Theme.Colors.border2, lineWidth: 1)
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+    }
+}
+
 private struct MissingSerials: View {
     let missing: [Int]
     let day: String
 
     var body: some View {
-        let shown = missing.prefix(20).map(String.init).joined(separator: ",  ")
-        let extra = missing.count - 20
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Missing serials · \(day)" + (missing.isEmpty ? "" : " (\(missing.count))"))
-                .font(Theme.Fonts.sans(10)).tracking(1).textCase(.uppercase)
-                .foregroundStyle(Theme.Colors.paperMute)
-            Text(missing.isEmpty ? "None — all serials accounted for ✓"
-                 : shown + (extra > 0 ? "  +\(extra) more" : ""))
-                .font(Theme.Fonts.sans(13, .semibold).monospacedDigit())
-                .foregroundStyle(missing.isEmpty ? Theme.Colors.paperMute : Theme.Colors.bad)
+        if missing.isEmpty {
+            HStack(spacing: Theme.Spacing.sm) {
+                Circle().fill(Theme.Colors.mint).frame(width: 7, height: 7)
+                Text("All serials accounted for").textStyle(.dim)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            let shown = missing.prefix(20).map(String.init).joined(separator: ",  ")
+            let extra = missing.count - 20
+            VStack(alignment: .leading, spacing: 5) {
+                BlockCaption("Missing serials · \(day) (\(missing.count))", color: Theme.Colors.paper2)
+                Text(shown + (extra > 0 ? "  +\(extra) more" : ""))
+                    .font(Theme.Fonts.mono(13).bold())
+                    .foregroundStyle(Theme.Colors.bad)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .surface(Theme.Colors.badSoft, border: Theme.Colors.bad, lineWidth: 1)
+            .accessibilityElement(children: .combine)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, 8)
-        .surface(radius: Theme.Radius.sm, border: missing.isEmpty ? Theme.Colors.border : Theme.Colors.bad,
-                 lineWidth: 1)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// One capsule of the date stepper.
-private struct StepperPill<Label: View>: View {
-    var on = false
-    let action: () -> Void
-    @ViewBuilder let label: Label
-
-    var body: some View {
-        Button(action: action) {
-            label
-                .font(Theme.Fonts.sans(13, on ? .semibold : .regular))
-                .foregroundStyle(on ? Theme.Colors.accent2 : Theme.Colors.paper2)
-                .lineLimit(1)
-                .frame(height: 34)
-                .background(on ? Theme.Colors.accentSoft : Theme.Colors.cardAlt, in: Capsule())
-                .overlay(Capsule().strokeBorder(on ? .clear : Theme.Colors.border2, lineWidth: 1))
-                .contentShape(Rectangle().inset(by: -4))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

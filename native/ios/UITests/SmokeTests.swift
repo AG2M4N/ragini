@@ -69,6 +69,8 @@ final class SmokeTests: XCTestCase {
             .waitForExistence(timeout: 20), "The record's financial summary is not shown")
         shot("record-detail")
         app.swipeUp()
+        shot("record-detail-middle")
+        app.swipeUp()
         shot("record-detail-lower")
         app.navigationBars.buttons.firstMatch.tap()
 

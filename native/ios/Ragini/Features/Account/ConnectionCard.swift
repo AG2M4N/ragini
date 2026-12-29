@@ -1,35 +1,46 @@
 import SwiftUI
 
-/// The server's address, how this phone reaches it right now, and the ways to
-/// change that.
+/// How this phone reaches the server right now, the server's address, and the
+/// ways to change that.
 struct ConnectionCard: View {
     @Environment(AppModel.self) private var model
-    /// The embedded Tailscale node's state; nil until read.
-    @State private var nodeState: String?
+    /// The embedded Tailscale node's recent log lines, while they are shown.
+    @State private var details: String?
     @State private var confirmSignOut = false
     @State private var signOut = ServerAction()
 
     var body: some View {
         let connection = model.connection
         Card {
-            Text("Server").textStyle(.label)
+            Text("Connection").textStyle(.label)
+            HStack(spacing: Theme.Spacing.sm) {
+                Circle().fill(status.color).frame(width: 9, height: 9).accessibilityHidden(true)
+                Text(status.text).font(Theme.Fonts.sans(15, .semibold)).foregroundStyle(Theme.Colors.paper)
+            }
+            .padding(.top, 14)
             Text(connection.serverAddress)
-                .font(Theme.Fonts.mono(13)).foregroundStyle(Theme.Colors.paper)
+                .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.Colors.paperDim)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+
+            RecordsWrapLayout(spacing: Theme.Spacing.sm) {
+                ForEach(ConnectionMode.allCases) { mode in
+                    Chip(Self.label(mode), on: connection.mode == mode) { connection.setMode(mode) }
+                }
+            }
+            .padding(.top, Theme.Spacing.lg)
+
+            if TailnetNode.isAvailable { detailsToggle.padding(.top, Theme.Spacing.sm) }
+
+            Button("Sign this phone out of Tailscale") { confirmSignOut = true }
+                .buttonStyle(.ragini(.ghost, busy: signOut.isRunning))
+                .disabled(signOut.isRunning)
                 .padding(.top, Theme.Spacing.sm)
-            Text(connection.route.map { "Connected over \($0.label)" } ?? "Not connected right now")
-                .font(Theme.Fonts.sans(11)).foregroundStyle(Theme.Colors.paperDim)
-                .padding(.top, 4)
-            ConnectionModeMenu().padding(.top, Theme.Spacing.md)
-            if TailnetNode.isAvailable { tailscale.padding(.top, Theme.Spacing.md) }
         }
-        .task(id: connection.route) { await readNodeState() }
         .alert("Sign this phone out of Tailscale?", isPresented: $confirmSignOut) {
             Button("Cancel", role: .cancel) {}
             Button("Sign out", role: .destructive) {
-                Task {
-                    await signOut.run { try await model.connection.signOutOfTailscale() }
-                    await readNodeState()
-                }
+                Task { await signOut.run { try await model.connection.signOutOfTailscale() } }
             }
         } message: {
             Text("This phone will be removed from the clinic's Tailscale network. "
@@ -38,25 +49,50 @@ struct ConnectionCard: View {
         .errorAlert("Failed", signOut)
     }
 
-    /// The node can only sign out while it is running, and it is not started
-    /// when the clinic's Wi-Fi was used from the beginning.
-    @ViewBuilder
-    private var tailscale: some View {
-        switch nodeState {
-        case "Running", "NeedsMachineAuth":
-            Button("Sign this phone out of Tailscale") { confirmSignOut = true }
-                .buttonStyle(.ragini(.ghost, busy: signOut.isRunning))
-                .disabled(signOut.isRunning)
-        case "Off":
-            Text("Tailscale is not running. To sign this phone out of it, "
-                + "first switch the connection to \"\(ConnectionMode.tailscale.label)\".")
-                .font(Theme.Fonts.sans(11)).foregroundStyle(Theme.Colors.paperDim)
-        default:
-            EmptyView()
+    private var status: (text: String, color: Color) {
+        switch model.connection.phase {
+        case .ready(let route): return ("Connected · \(route.label)", Theme.Colors.mint)
+        case .checking, .connecting: return ("Connecting…", Theme.Colors.warn)
+        case .needsLogin: return ("Sign this phone in", Theme.Colors.warn)
+        case .needsApproval: return ("Waiting for approval", Theme.Colors.warn)
+        case .failed: return ("Could not connect", Theme.Colors.bad)
         }
     }
 
-    private func readNodeState() async {
-        nodeState = try? await TailnetNode.status().state
+    /// Shorter than `ConnectionMode.label`, so that the three fit in a row.
+    private static func label(_ mode: ConnectionMode) -> String {
+        switch mode {
+        case .automatic: return "Automatic"
+        case .clinicWifi: return "Clinic Wi-Fi"
+        case .tailscale: return "Tailscale"
+        }
+    }
+
+    // MARK: Details
+
+    @ViewBuilder
+    private var detailsToggle: some View {
+        Button { Task { await toggleDetails() } } label: {
+            Text(details == nil ? "Show connection details" : "Hide connection details")
+                .font(Theme.Fonts.sans(13))
+                .foregroundStyle(Theme.Colors.paperDim)
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        if let details {
+            Text(details)
+                .font(Theme.Fonts.mono(10))
+                .foregroundStyle(Theme.Colors.paperDim)
+                .textSelection(.enabled)
+                .padding(.bottom, Theme.Spacing.sm)
+        }
+    }
+
+    /// Same content as the details on the connection screen.
+    private func toggleDetails() async {
+        if details != nil { details = nil; return }
+        let lines = await TailnetNode.logs().split(separator: "\n").suffix(40)
+        details = lines.isEmpty ? "No log lines yet." : lines.joined(separator: "\n")
     }
 }

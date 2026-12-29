@@ -13,9 +13,9 @@ struct AccountView: View {
 
     var body: some View {
         Screen(title: "Account") {
-            userCard
+            profile
             ConnectionCard()
-            if model.isOwner { ownerCard }
+            if model.isOwner { ownerTools }
             securityCard
             Text("Ragini Diagnostic · v\(Self.version)")
                 .textStyle(.mute)
@@ -39,35 +39,124 @@ struct AccountView: View {
         .ownerNoticeAlert($notice)
     }
 
-    private var userCard: some View {
-        Card {
-            Text("Signed in as").textStyle(.label)
-            Text(model.user?.displayName ?? "").textStyle(.h2).padding(.top, Theme.Spacing.sm)
-            Text("@\(model.user?.username ?? "")  ·  \(model.user?.role.rawValue ?? "")")
-                .textStyle(.dim).padding(.top, 2)
-            if let last = me.value?.lastLoginAt ?? model.user?.lastLoginAt, !last.isEmpty {
-                Text("Last login: \(last)")
-                    .font(Theme.Fonts.sans(11)).foregroundStyle(Theme.Colors.paperDim)
-                    .padding(.top, 6)
+    private var profile: some View {
+        let white = Theme.Colors.paper
+        let isOwner = model.user?.role == .owner
+        return ColorBlock(color: Theme.Colors.violet) {
+            HStack(alignment: .top, spacing: 14) {
+                Text(Avatar.initials(model.user?.displayName))
+                    .font(Theme.Fonts.serif(22))
+                    .foregroundStyle(white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .frame(width: 56, height: 56)
+                    .background(Theme.Colors.bg.opacity(0.25), in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(model.user?.displayName ?? "")
+                        .font(Theme.Fonts.serif(24)).tracking(-0.3)
+                        .foregroundStyle(white)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("@\(model.user?.username ?? "")")
+                        .font(Theme.Fonts.mono(12))
+                        .foregroundStyle(white.opacity(0.9))
+                        .padding(.top, 3)
+                    BlockPill(isOwner ? "OWNER" : "STAFF", fill: isOwner ? Theme.Colors.accent : white.opacity(0.2),
+                              color: isOwner ? Theme.Colors.onAccent : white)
+                        .padding(.top, Theme.Spacing.md)
+                    if let last = me.value?.lastLoginAt ?? model.user?.lastLoginAt, !last.isEmpty {
+                        Text("Last login: \(last)")
+                            .font(Theme.Fonts.sans(12)).foregroundStyle(white.opacity(0.9))
+                            .padding(.top, Theme.Spacing.md)
+                    }
+                }
             }
         }
     }
 
-    private var ownerCard: some View {
-        Card {
-            Text("Owner actions").textStyle(.label)
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Button("↓ Backup database now") { Task { await runBackup() } }
-                    .buttonStyle(.ragini(.ghost, busy: backup.isRunning))
-                    .disabled(backup.isRunning)
-                Button("⚠ Agent sync & failures") { router.open(.ownerAgents) }
-                    .buttonStyle(.ragini(.ghost))
-                Text("Restore, user management and the audit log are in the owner tools menu on Home.")
-                    .font(Theme.Fonts.sans(11)).foregroundStyle(Theme.Colors.paperDim)
+    // MARK: Owner tools
+
+    private struct Tool {
+        let title: String
+        let caption: String
+        let symbol: String
+        let color: Color
+        var iconColor = Theme.Colors.onAccent
+        /// nil: the tile makes a backup.
+        var route: Route?
+    }
+
+    private static let tools = [
+        Tool(title: "Backup now", caption: "Save a snapshot", symbol: "arrow.down.circle", color: Theme.Colors.mint),
+        Tool(title: "Agents", caption: "Sync and failures", symbol: "arrow.triangle.2.circlepath",
+             color: Theme.Colors.violet, route: .ownerAgents),
+        Tool(title: "Users", caption: "Staff and owners", symbol: "person.2", color: Theme.Colors.indigo,
+             iconColor: Theme.Colors.paper, route: .ownerUsers),
+        Tool(title: "Agent keys", caption: "Reception PC keys", symbol: "key", color: Theme.Colors.accent,
+             route: .ownerAgentKeys),
+        Tool(title: "Audit log", caption: "Who did what", symbol: "list.bullet.rectangle", color: Theme.Colors.rose,
+             route: .ownerAudit),
+        Tool(title: "Backups", caption: "View and restore", symbol: "externaldrive", color: Theme.Colors.mint,
+             route: .ownerBackups),
+        Tool(title: "Config", caption: "Server settings", symbol: "gearshape", color: Theme.Colors.violet,
+             route: .ownerConfig),
+    ]
+
+    private var ownerTools: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Owner tools").textStyle(.label).padding(.top, Theme.Spacing.sm)
+            ForEach(Array(stride(from: 0, to: Self.tools.count, by: 2)), id: \.self) { i in
+                HStack(spacing: 10) {
+                    tile(Self.tools[i])
+                    if i + 1 < Self.tools.count {
+                        tile(Self.tools[i + 1])
+                    } else {
+                        Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.top, Theme.Spacing.md)
         }
     }
+
+    private func tile(_ tool: Tool) -> some View {
+        let busy = tool.route == nil && backup.isRunning
+        return Button {
+            if let route = tool.route { router.open(route) } else { Task { await runBackup() } }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: tool.symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(tool.iconColor)
+                    .opacity(busy ? 0 : 1)
+                    .overlay { if busy { ProgressView().tint(tool.iconColor) } }
+                    .frame(width: 36, height: 36)
+                    .background(tool.color, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tool.title).font(Theme.Fonts.sans(15, .semibold)).foregroundStyle(Theme.Colors.paper)
+                    Text(tool.caption).font(Theme.Fonts.sans(11)).foregroundStyle(Theme.Colors.paperDim)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(Theme.Spacing.md)
+            .frame(maxWidth: .infinity, minHeight: 88, maxHeight: .infinity)
+        }
+        .buttonStyle(TileStyle())
+        .disabled(busy)
+    }
+
+    private struct TileStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .surface(configuration.isPressed ? Theme.Colors.cardAlt : Theme.Colors.card, radius: Theme.Radius.lg,
+                         border: configuration.isPressed ? Theme.Colors.border2 : Theme.Colors.border)
+                .contentShape(Rectangle())
+        }
+    }
+
+    // MARK: Security
 
     private var securityCard: some View {
         Card {

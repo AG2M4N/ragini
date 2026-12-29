@@ -84,7 +84,11 @@ struct RecordsWrapLayout: Layout {
     private func lines(of subviews: Subviews, width: CGFloat) -> [Line] {
         var lines: [Line] = []
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            var size = subviews[index].sizeThatFits(.unspecified)
+            // Wider than a whole line: let its text wrap.
+            if size.width > width {
+                size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            }
             // Half a point of slack against rounding.
             if let last = lines.last, last.width + spacing + size.width <= width + 0.5 {
                 lines[lines.count - 1].width += spacing + size.width

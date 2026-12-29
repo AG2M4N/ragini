@@ -18,15 +18,15 @@ struct RecordDetailView: View {
                 Button("Try again") { Task { await reload() } }.buttonStyle(.ragini(.ghost))
             }
             if let d = detail.value {
-                PatientCard(d: d)
-                TestsCard(tests: d.tests ?? [])
+                PatientHero(d: d).padding(.top, Theme.Spacing.sm)
                 FinancialCard(d: d)
+                TestsCard(tests: d.tests ?? [])
                 ContactCard(id: id, d: d, reload: reload)
-                BillCard(id: id, pdf: pdf)
                 ReportCard(id: id, d: d, pdf: pdf) {
                     await reload()
                     return detail.value
                 }
+                BillCard(id: id, pdf: pdf)
                 HistoryCard(history: history)
                 ManageCard(id: id, d: d, reload: reload) { router.back() }
             } else if detail.error == nil {
@@ -46,82 +46,103 @@ struct RecordDetailView: View {
 
 private func money(_ value: Double?) -> String { "₹" + indianNumber(value ?? 0) }
 
-// MARK: - Patient
+/// `KVRow` with a brighter label, easier to read on these cards.
+private struct FactRow<Value: View>: View {
+    let key: String
+    let value: Value
 
-private struct PatientCard: View {
-    let d: RecordDetail
-
-    var body: some View {
-        let balance = d.balance ?? 0
-        Card(spacing: Theme.Spacing.md) {
-            HStack(spacing: Theme.Spacing.md) {
-                Avatar(name: d.patientName, size: 48)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(d.patientName.nonEmpty ?? "—")
-                        .font(Theme.Fonts.serif(20)).tracking(-0.4)
-                        .foregroundStyle(Theme.Colors.paper)
-                        .lineLimit(2)
-                        .accessibilityAddTraits(.isHeader)
-                    (Text(d.patientId.nonEmpty ?? "—").font(Theme.Fonts.mono(11))
-                        + Text("  ·  \(d.date ?? "—")  ·  Sl# \(d.serialNo ?? "—")"))
-                        .textStyle(.mute)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-            }
-            RecordsWrapLayout {
-                Badge(balance == 0 ? "Paid" : "Due \(money(balance))", tone: balance == 0 ? .good : .bad, dot: true)
-                if d.reportSent {
-                    Badge("Report Sent", tone: .info, dot: true)
-                } else if d.reportReady {
-                    Badge("Report Ready", tone: .accent, dot: true)
-                } else {
-                    Badge("Report Pending", dot: true)
-                }
-                if d.whatsappFlag { Badge("via WhatsApp", tone: .ghost) }
-            }
-            Hairline(color: Theme.Colors.border2)
-            HStack(alignment: .top, spacing: Theme.Spacing.lg) {
-                fact("Age · Sex", "\(d.age.nonEmpty ?? "—") · \(d.sex.nonEmpty ?? "—")")
-                fact("Ref. doctor", d.refDoctor.nonEmpty ?? "—")
-            }
-        }
+    init(_ key: String, @ViewBuilder value: () -> Value) {
+        self.key = key
+        self.value = value()
     }
 
-    private func fact(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).textStyle(.label)
-            Text(value).font(Theme.Fonts.sans(13)).foregroundStyle(Theme.Colors.paper).lineLimit(2)
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
+            Text(key).font(Theme.Fonts.sans(13)).foregroundStyle(Theme.Colors.paperDim)
+            Spacer(minLength: 0)
+            value
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
     }
 }
 
-// MARK: - Tests
+extension FactRow where Value == KVText {
+    init(_ key: String, _ value: String, tone: Tone = .neutral) {
+        self.init(key) { KVText(value: value, total: false, tone: tone) }
+    }
+}
 
-private struct TestsCard: View {
-    let tests: [TestLine]
+// MARK: - Patient
+
+private struct PatientHero: View {
+    let d: RecordDetail
 
     var body: some View {
-        if !tests.isEmpty {
-            Card(spacing: Theme.Spacing.md) {
-                Text("Tests · \(tests.count)").textStyle(.label)
-                ForEach(Array(tests.enumerated()), id: \.offset) { _, test in
-                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(test.name ?? "").textStyle(.body)
-                            if let items = test.subItems, !items.isEmpty {
-                                Text(items.joined(separator: "  ·  ")).textStyle(.mute)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(money(test.charge)).monospacedDigit().textStyle(.body)
-                    }
-                    .accessibilityElement(children: .combine)
+        let balance = d.balance ?? 0
+        let white = Theme.Colors.paper
+        ColorBlock(color: Theme.Colors.indigo) {
+            HStack {
+                BlockPill("Sl# \(d.serialNo.nonEmpty ?? "—")", fill: Theme.Colors.accent)
+                Spacer()
+                Text(d.date.nonEmpty ?? "—")
+                    .font(Theme.Fonts.sans(13, .medium).monospacedDigit())
+                    .foregroundStyle(white.opacity(0.8))
+            }
+            Text(d.patientName.nonEmpty ?? "—")
+                .font(Theme.Fonts.serif(26)).tracking(-0.4)
+                .foregroundStyle(white)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 14)
+            Text(d.patientId.nonEmpty ?? "—")
+                .font(Theme.Fonts.mono(12))
+                .foregroundStyle(white.opacity(0.7))
+                .padding(.top, 4)
+            HStack(spacing: Theme.Spacing.sm) {
+                tile("Age", d.age)
+                tile("Sex", d.sex)
+                tile("Ref. doctor", d.refDoctor)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, Theme.Spacing.lg)
+            RecordsWrapLayout(spacing: Theme.Spacing.sm) {
+                if balance > 0 {
+                    BlockPill("Due \(money(balance))", fill: Theme.Colors.rose)
+                } else {
+                    BlockPill("Paid", fill: Theme.Colors.mint)
+                }
+                if d.reportSent {
+                    BlockPill("Report sent", fill: Theme.Colors.mint)
+                } else if d.reportReady {
+                    BlockPill("Report ready", fill: Theme.Colors.accent)
+                } else {
+                    BlockPill("Report pending", fill: white.opacity(0.2), color: white)
                 }
             }
+            .padding(.top, 14)
         }
+    }
+
+    /// Smaller for a long word, which would otherwise break in the middle.
+    private static func tileSize(_ value: String?) -> CGFloat {
+        let longest = (value ?? "").split(separator: " ").map(\.count).max() ?? 0
+        return longest <= 10 ? 14 : longest <= 12 ? 12 : longest <= 14 ? 10 : 9
+    }
+
+    private func tile(_ label: String, _ value: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            BlockCaption(label, size: 9, color: Theme.Colors.paper.opacity(0.6))
+            Text(value.nonEmpty ?? "—")
+                .font(Theme.Fonts.sans(Self.tileSize(value), .medium))
+                .foregroundStyle(Theme.Colors.paper)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.Colors.paper.opacity(0.1),
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -133,17 +154,119 @@ private struct FinancialCard: View {
     var body: some View {
         let charged = d.totalCharged ?? 0
         let discount = d.discount ?? 0
+        let payable = charged - discount
+        let received = d.totalReceived ?? 0
         let balance = d.balance ?? 0
         Card {
-            Text("Financial summary").textStyle(.label).padding(.bottom, Theme.Spacing.md)
-            KVRow("Total charged", money(charged))
-            if discount > 0 {
-                KVRow("Discount", "− \(money(discount))", tone: .warn)
-                KVRow("Payable", money(charged - discount))
+            Text("Financial summary").textStyle(.label).padding(.bottom, 14)
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(money(received)) received")
+                    .font(Theme.Fonts.sans(13, .semibold)).foregroundStyle(Theme.Colors.paper)
+                Spacer()
+                Text("of \(money(payable))")
+                    .font(Theme.Fonts.sans(13)).foregroundStyle(Theme.Colors.paperDim)
             }
-            KVRow("Received", money(d.totalReceived))
-            KVRow("Balance", money(balance), total: true, tone: balance > 0 ? .bad : .good)
+            .monospacedDigit()
+            ProgressBar(fraction: payable > 0 ? received / payable : 1)
+                .padding(.top, Theme.Spacing.sm)
+                .padding(.bottom, Theme.Spacing.md)
+            FactRow("Total charged", money(charged))
+            if discount > 0 {
+                FactRow("Discount", "− \(money(discount))", tone: .warn)
+                FactRow("Payable", money(payable))
+            }
+            FactRow("Received", money(received))
+            Hairline(color: Theme.Colors.border2).padding(.vertical, Theme.Spacing.sm)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Balance").font(Theme.Fonts.sans(14, .semibold)).foregroundStyle(Theme.Colors.paper)
+                Spacer()
+                Text(balance > 0 ? money(balance) : "₹0 · settled")
+                    .font(Theme.Fonts.serif(26))
+                    .foregroundStyle(balance > 0 ? Theme.Colors.bad : Theme.Colors.good)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .accessibilityElement(children: .combine)
         }
+    }
+}
+
+private struct ProgressBar: View {
+    let fraction: Double
+
+    var body: some View {
+        let part = min(max(fraction, 0), 1)
+        Capsule().fill(Theme.Colors.ink3)
+            .overlay(alignment: .leading) {
+                GeometryReader { g in
+                    // Never narrower than it is tall, so its ends stay round.
+                    if part > 0 {
+                        Capsule().fill(Theme.Colors.mint).frame(width: max(g.size.height, g.size.width * part))
+                    }
+                }
+            }
+            .frame(height: 10)
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Tests
+
+private struct TestsCard: View {
+    let tests: [TestLine]
+
+    var body: some View {
+        if !tests.isEmpty {
+            Card(spacing: 14) {
+                Text("Tests · \(tests.count)").textStyle(.label)
+                ForEach(Array(tests.enumerated()), id: \.offset) { i, test in row(i + 1, test) }
+                if tests.count > 1 {
+                    Hairline(color: Theme.Colors.border2)
+                    HStack {
+                        Text("Total")
+                        Spacer()
+                        Text(money(tests.reduce(0) { $0 + $1.charge })).monospacedDigit()
+                    }
+                    .font(Theme.Fonts.sans(15, .bold))
+                    .foregroundStyle(Theme.Colors.paper)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
+    private func row(_ number: Int, _ test: TestLine) -> some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.md) {
+            Text("\(number)")
+                .font(Theme.Fonts.sans(12, .semibold).monospacedDigit())
+                .foregroundStyle(Theme.Colors.paper2)
+                .frame(width: 24, height: 24)
+                .background(Theme.Colors.ink3, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
+                    Text(test.name ?? "").frame(maxWidth: .infinity, alignment: .leading)
+                    Text(money(test.charge)).monospacedDigit().fixedSize()
+                }
+                .font(Theme.Fonts.sans(15))
+                .foregroundStyle(Theme.Colors.paper)
+                // Level with the number in its circle.
+                .frame(minHeight: 24)
+                if let items = test.subItems, !items.isEmpty {
+                    RecordsWrapLayout {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                            Text(item)
+                                .font(Theme.Fonts.sans(11)).foregroundStyle(Theme.Colors.paperDim)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Theme.Colors.cardAlt,
+                                            in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -168,8 +291,8 @@ private struct ContactCard: View {
                 Spacer()
                 if !editing {
                     Button("Edit", action: edit)
-                        .font(Theme.Fonts.sans(12))
-                        .foregroundStyle(Theme.Colors.accent2)
+                        .font(Theme.Fonts.sans(13, .semibold))
+                        .foregroundStyle(Theme.Colors.accent)
                         .buttonStyle(.plain)
                         .padding(10)
                         .contentShape(Rectangle())
@@ -182,11 +305,43 @@ private struct ContactCard: View {
             if editing {
                 form
             } else {
-                KVRow("Phone", d.phoneNumber.nonEmpty ?? "—")
-                KVRow("WhatsApp", d.whatsappFlag ? "Yes" : "No")
-                KVRow("Report time", d.expectedReportTime.nonEmpty ?? "—")
+                VStack(spacing: Theme.Spacing.md) {
+                    row("phone", "Phone") { value(d.phoneNumber) }
+                    row("message", "WhatsApp") {
+                        Text(d.whatsappFlag ? "Yes" : "No")
+                            .font(Theme.Fonts.sans(12, .semibold))
+                            .foregroundStyle(d.whatsappFlag ? Theme.Colors.good : Theme.Colors.paperDim)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 4)
+                            .background(d.whatsappFlag ? Theme.Colors.goodSoft : Theme.Colors.cardAlt, in: Capsule())
+                    }
+                    row("clock", "Report time") { value(d.expectedReportTime) }
+                }
             }
         }
+    }
+
+    private func row(_ symbol: String, _ label: String, @ViewBuilder value: () -> some View) -> some View {
+        HStack(spacing: Theme.Spacing.md) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.Colors.accent)
+                .frame(width: 32, height: 32)
+                .background(Theme.Colors.cardAlt,
+                            in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
+                .accessibilityHidden(true)
+            Text(label).font(Theme.Fonts.sans(13)).foregroundStyle(Theme.Colors.paperDim)
+            Spacer(minLength: 0)
+            value()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func value(_ text: String?) -> some View {
+        Text(text.nonEmpty ?? "—")
+            .font(Theme.Fonts.sans(14, .medium).monospacedDigit())
+            .foregroundStyle(Theme.Colors.paper)
+            .multilineTextAlignment(.trailing)
     }
 
     private var form: some View {
@@ -205,7 +360,7 @@ private struct ContactCard: View {
                 Button("Save") { Task { await submit() } }
                     .buttonStyle(.ragini(.primary, busy: save.isRunning))
                 Button("Cancel") { editing = false }
-                    .buttonStyle(.ragini(.ghost, wide: false))
+                    .buttonStyle(.ragini(.ghost))
             }
             .disabled(save.isRunning)
         }
@@ -254,15 +409,19 @@ private struct BillCard: View {
             }
             .padding(.bottom, Theme.Spacing.xs)
 
-            Button("Print on thermal printer") { Task { await printBill() } }
-                .buttonStyle(.ragini(.primary, busy: print.isRunning))
-                .disabled(print.isRunning)
-            Button("View / share bill") {
-                clearNotes()
-                Task { await pdf.open(.bill, record: id, from: model.api.records) }
+            ButtonPair {
+                Button { Task { await printBill() } } label: { PairedLabel("Print on thermal printer") }
+                    .buttonStyle(.ragini(.primary, busy: print.isRunning))
+                    .disabled(print.isRunning)
+                Button {
+                    clearNotes()
+                    Task { await pdf.open(.bill, record: id, from: model.api.records) }
+                } label: {
+                    PairedLabel("View / share bill")
+                }
+                .buttonStyle(.ragini(.ghost, busy: pdf.loading == .bill))
+                .disabled(pdf.loading != nil)
             }
-            .buttonStyle(.ragini(.ghost, busy: pdf.loading == .bill))
-            .disabled(pdf.loading != nil)
 
             ActionNote(success: printed, error: print.error ?? pdf.error(for: .bill))
         }
@@ -329,16 +488,27 @@ private struct ReportCard: View {
     var body: some View {
         Card(spacing: Theme.Spacing.sm) {
             Text("Report").textStyle(.label).padding(.bottom, Theme.Spacing.xs)
+            ReportTracker(d: d).padding(.bottom, Theme.Spacing.sm)
             if d.reportReady {
                 status
                 if !d.reportSent { sendButton }
-                Button("View / share branded report") {
-                    Task { await pdf.open(.report, record: id, from: model.api.records) }
+                printerChoice
+                ButtonPair {
+                    Button {
+                        Task { await pdf.open(.report, record: id, from: model.api.records) }
+                    } label: {
+                        PairedLabel("View / share branded report")
+                    }
+                    .buttonStyle(.ragini(.ghost, busy: pdf.loading == .report))
+                    .disabled(pdf.loading != nil)
+                    Button { Task { await printReport() } } label: { PairedLabel("Print report (no branding)") }
+                        .buttonStyle(.ragini(.ghost, busy: print.isRunning))
+                        .disabled(print.isRunning)
                 }
-                .buttonStyle(.ragini(.ghost, busy: pdf.loading == .report))
-                .disabled(pdf.loading != nil)
+                Text("Prints the un-branded report on the clinic printer (letterhead paper).")
+                    .textStyle(.mute)
                 ActionNote(success: nil, error: pdf.error(for: .report))
-                printing
+                ActionNote(success: printed, error: print.error)
             } else {
                 Text("Report not yet uploaded. Will appear here as soon as the lab generates it.")
                     .textStyle(.dim)
@@ -350,11 +520,11 @@ private struct ReportCard: View {
 
     private var status: some View {
         VStack(spacing: 0) {
-            KVRow("Status") {
+            FactRow("Status") {
                 d.reportSent ? Badge("Sent", tone: .info, dot: true) : Badge("Ready", tone: .accent, dot: true)
             }
-            KVRow("Uploaded", d.reportUploadedAt ?? "—")
-            if d.reportSent { KVRow("Sent at", d.reportSentAt ?? "—") }
+            FactRow("Uploaded", d.reportUploadedAt ?? "—")
+            if d.reportSent { FactRow("Sent at", d.reportSentAt ?? "—") }
         }
     }
 
@@ -415,7 +585,7 @@ private struct ReportCard: View {
     // MARK: Printing
 
     @ViewBuilder
-    private var printing: some View {
+    private var printerChoice: some View {
         if let printer, (printers.value ?? []).count > 1 {
             Button { choosingPrinter = true } label: {
                 HStack {
@@ -434,12 +604,6 @@ private struct ReportCard: View {
                 Text("Choose where to print (no branding):")
             }
         }
-        Button("Print report (no branding)") { Task { await printReport() } }
-            .buttonStyle(.ragini(.ghost, busy: print.isRunning))
-            .disabled(print.isRunning)
-        Text("Prints the un-branded report on the clinic printer (letterhead paper).")
-            .textStyle(.mute)
-        ActionNote(success: printed, error: print.error)
     }
 
     private func loadPrinters() async {
@@ -460,19 +624,73 @@ private struct ReportCard: View {
     }
 }
 
+/// "Booked → Report ready → Sent", with how long ago each step was.
+private struct ReportTracker: View {
+    let d: RecordDetail
+
+    var body: some View {
+        let ready = d.reportReady || d.reportSent
+        HStack(alignment: .top, spacing: 0) {
+            step("Booked", d.createdAt, done: true, lineBefore: nil, lineAfter: ready)
+            step("Report ready", d.reportUploadedAt, done: ready, lineBefore: ready, lineAfter: d.reportSent)
+            step("Sent", d.reportSentAt, done: d.reportSent, lineBefore: d.reportSent, lineAfter: nil)
+        }
+    }
+
+    /// The lines run from the edges of the step to its circle, so those of
+    /// neighbouring steps meet; nil leaves the outer ends empty.
+    private func step(_ title: String, _ at: String?, done: Bool, lineBefore: Bool?, lineAfter: Bool?) -> some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 0) {
+                line(lineBefore)
+                Circle()
+                    .fill(done ? Theme.Colors.mint : .clear)
+                    .overlay {
+                        if done {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.Colors.onAccent)
+                        } else {
+                            Circle().strokeBorder(Theme.Colors.border2, lineWidth: 2)
+                        }
+                    }
+                    .frame(width: 22, height: 22)
+                line(lineAfter)
+            }
+            .padding(.bottom, 4)
+            Text(title)
+                .font(Theme.Fonts.sans(12, done ? .semibold : .regular))
+                .foregroundStyle(done ? Theme.Colors.paper : Theme.Colors.paperDim)
+            if done, let at = at.nonEmpty { Text(relativeTime(at)).textStyle(.mute) }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(done ? "Done" : "Not yet")
+    }
+
+    private func line(_ done: Bool?) -> some View {
+        Rectangle()
+            .fill(done.map { $0 ? Theme.Colors.mint : Theme.Colors.border2 } ?? .clear)
+            .frame(height: 2)
+    }
+}
+
 // MARK: - History
 
 private struct HistoryCard: View {
     let history: Loader<[RecordDetail]>
 
     var body: some View {
-        Card(spacing: Theme.Spacing.md) {
+        Card {
             if let versions = history.value {
                 if versions.isEmpty {
                     Text("No prior versions — this record has never been updated.").textStyle(.dim)
                 } else {
-                    Text("Version history").textStyle(.label)
-                    ForEach(versions.sorted { ($0.version ?? 0) > ($1.version ?? 0) }, id: \.version, content: row)
+                    let newestFirst = versions.sorted { ($0.version ?? 0) > ($1.version ?? 0) }
+                    Text("Version history").textStyle(.label).padding(.bottom, 14)
+                    ForEach(newestFirst, id: \.version) { v in
+                        row(v, isLast: v.version == newestFirst.last?.version)
+                    }
                 }
             } else if let error = history.error {
                 Text("Could not load history: \(error)").textStyle(.dim)
@@ -482,22 +700,26 @@ private struct HistoryCard: View {
         }
     }
 
-    private func row(_ v: RecordDetail) -> some View {
+    private func row(_ v: RecordDetail, isLast: Bool) -> some View {
         HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            Circle()
-                .strokeBorder(Theme.Colors.accent, lineWidth: 2)
-                .frame(width: 9, height: 9)
-                .padding(.top, 4)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("v\(v.version ?? 0) · superseded \(v.recordedAt ?? "—")").textStyle(.mute)
+            VStack(spacing: 0) {
+                Circle().fill(Theme.Colors.accent).frame(width: 10, height: 10).padding(.vertical, 3)
+                if !isLast {
+                    Rectangle().fill(Theme.Colors.border2).frame(width: 2).frame(maxHeight: .infinity)
+                }
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text("v\(v.version ?? 0) · superseded \(v.recordedAt ?? "—")").textStyle(.dim)
                 (Text("charged \(money(v.totalCharged)) · balance ")
                     + Text(money(v.balance))
                     .foregroundStyle((v.balance ?? 0) > 0 ? Theme.Colors.bad : Theme.Colors.good))
-                    .font(Theme.Fonts.sans(13))
+                    .font(Theme.Fonts.sans(14))
                     .foregroundStyle(Theme.Colors.paper)
                 if let status = v.paidStatus.nonEmpty { Text(status).textStyle(.mute) }
             }
+            .padding(.bottom, isLast ? 0 : 18)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 }
