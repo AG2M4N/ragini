@@ -40,9 +40,10 @@ struct Screen<Content: View, Accessory: View>: View {
         .modifier(PullToRefresh(action: onRefresh))
         .background(Theme.Colors.bg.ignoresSafeArea())
         // Without this, scrolled content shows through behind the clock and
-        // battery: a zero-height strip that grows up into the status bar area.
-        .overlay(alignment: .top) {
-            Theme.Colors.bg.frame(height: 0).ignoresSafeArea(edges: .top)
+        // battery. A zero-height strip at the top whose background, like any
+        // shape-style background, spreads into the status bar area.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear.frame(height: 0).background(Theme.Colors.bg)
         }
     }
 

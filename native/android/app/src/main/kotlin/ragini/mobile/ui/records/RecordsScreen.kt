@@ -78,6 +78,8 @@ import ragini.mobile.theme.Radius
 import ragini.mobile.theme.Spacing
 import ragini.mobile.ui.common.rememberLoad
 
+private const val CALENDAR_GLYPH = "▦"
+
 private const val PAGE_SIZE = 100
 private const val REFRESH_MS = 5_000L
 private const val SEARCH_DELAY_MS = 300L
@@ -406,7 +408,9 @@ private fun DateStepper(
                 enabled = canGoForward,
             )
             StepperPill(
-                text = "📅",
+                // A plain grid glyph: Android draws the calendar emoji in full
+                // colour, which clashes with the palette.
+                text = CALENDAR_GLYPH,
                 description = "Choose a date",
                 onClick = onPick,
                 modifier = Modifier.width(38.dp),
@@ -437,7 +441,7 @@ private fun StepperPill(
                 if (description != null) contentDescription = description
                 if (on) selected = true
             }
-            .padding(horizontal = if (arrow || text == "📅") 0.dp else 14.dp),
+            .padding(horizontal = if (arrow || text == CALENDAR_GLYPH) 0.dp else 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
