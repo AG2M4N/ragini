@@ -117,7 +117,7 @@ jobs:
   ios:
     name: iOS Simulator
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 40
     env:
       XCODE: /Applications/Xcode_26.1.1.app
     steps:
@@ -181,8 +181,24 @@ jobs:
           TEST_RUNNER_SHOTS_DIR="$RUNNER_TEMP/shots"
           mkdir -p "$TEST_RUNNER_SHOTS_DIR"
           # The whole run is filmed: stills do not show the animations.
-          xcrun simctl boot "$device" || true
-          xcrun simctl bootstatus "$device" -b > /dev/null
+          # Now and then a runner's Simulator never finishes starting.
+          boot() {
+            xcrun simctl boot "$device" || true
+            xcrun simctl bootstatus "$device" -b > /dev/null &
+            local starting=$!
+            for _ in $(seq 1 60); do
+              kill -0 "$starting" 2> /dev/null || { wait "$starting"; return; }
+              sleep 5
+            done
+            kill "$starting" || true
+            return 1
+          }
+          if ! boot; then
+            echo "::warning::The Simulator did not start within 5 minutes; trying once more"
+            xcrun simctl shutdown all || true
+            killall -9 com.apple.CoreSimulator.CoreSimulatorService || true
+            boot
+          fi
           xcrun simctl io "$device" recordVideo --codec h264 --force "$TEST_RUNNER_SHOTS_DIR/run.mp4" &
           film=$!
           trap 'kill -INT $film; wait $film || true' EXIT
