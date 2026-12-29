@@ -247,8 +247,13 @@ finally:
     airplane_mode(False)
 
 wait_for(lambda t: t == "Server online", "the figures of the server", timeout=60)
-time.sleep(2)  # let the connection bar leave
+# It has to stay that way: what was still being tried without the network must
+# not undo it when it gives up.
+time.sleep(12)
 shot("back-online")
+texts = {t for t, _, _ in nodes()}
+if "Server online" not in texts or texts & BAR_TEXTS:
+    fail(f"the connection did not last: {sorted(texts & BAR_TEXTS)}")
 
 
 # ── On film ─────────────────────────────────────────────────────────────────

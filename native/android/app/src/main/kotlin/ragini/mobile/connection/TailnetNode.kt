@@ -6,6 +6,8 @@ import android.provider.Settings
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import ragini.core.TailnetStatus
 import tailnet.Tailnet
@@ -65,14 +67,21 @@ class TailnetNode(context: Context) {
     // Catches Throwable, not just Exception: on a CPU type the library was not
     // built for, loading it fails with an Error. No suspend function is called
     // inside, so this cannot swallow a cancellation.
-    private suspend fun <T> call(block: () -> T): T = withContext(Dispatchers.IO) {
-        try {
-            block()
-        } catch (e: LinkageError) {
-            throw TailnetException("The built-in Tailscale does not support this phone.", e)
-        } catch (e: Throwable) {
-            throw TailnetException(e.message ?: e.toString(), e)
+    private suspend fun <T> call(block: () -> T): T = try {
+        withContext(Dispatchers.IO) {
+            try {
+                block()
+            } catch (e: LinkageError) {
+                throw TailnetException("The built-in Tailscale does not support this phone.", e)
+            } catch (e: Throwable) {
+                throw TailnetException(e.message ?: e.toString(), e)
+            }
         }
+    } catch (e: TailnetException) {
+        // A call cannot be interrupted, so it may fail long after it was given
+        // up on. Whoever gave up, say because Wi-Fi works, must not hear of it.
+        currentCoroutineContext().ensureActive()
+        throw e
     }
 
     /** This phone's name in the Tailscale admin console: "ragini-android-…". */

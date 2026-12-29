@@ -128,16 +128,19 @@ object Motion {
         slideOutHorizontally(offset) { if (forward) -it / 2 else it / 2 } + fadeOut(quickFade)
 
     // ── Screens ─────────────────────────────────────────────────────────────
-    // Material's shared axis for a screen on top of another, and its fade
-    // through between tabs.
+    // Material's shared axis for a screen on top of another, and a fade between
+    // tabs. Material lets the old screen go before the new one comes, but on a
+    // black background that is a black flash: here the two overlap.
     private const val NAV_MS = 300
-    private const val NAV_OUT_MS = 90
+    private const val NAV_IN_MS = 210
     private const val NAV_SHARE = 0.3f
     private val navOffset: FiniteAnimationSpec<IntOffset> =
         tween(NAV_MS, easing = FastOutSlowInEasing)
     private val navFadeIn: FiniteAnimationSpec<Float> =
-        tween(NAV_MS - NAV_OUT_MS, delayMillis = NAV_OUT_MS)
-    private val navFadeOut: FiniteAnimationSpec<Float> = tween(NAV_OUT_MS)
+        tween(NAV_IN_MS, easing = LinearEasing)
+    // Begins once the new screen can be seen.
+    private val navFadeOut: FiniteAnimationSpec<Float> =
+        tween(NAV_MS - NAV_IN_MS / 2, delayMillis = NAV_IN_MS / 2, easing = LinearEasing)
 
     val pushIn: EnterTransition =
         slideInHorizontally(navOffset) { (it * NAV_SHARE).toInt() } + fadeIn(navFadeIn)
@@ -149,7 +152,7 @@ object Motion {
         slideOutHorizontally(navOffset) { (it * NAV_SHARE).toInt() } + fadeOut(navFadeOut)
 
     val tabIn: EnterTransition =
-        fadeIn(navFadeIn) + scaleIn(tween(NAV_MS - NAV_OUT_MS, NAV_OUT_MS), initialScale = 0.97f)
+        fadeIn(navFadeIn) + scaleIn(tween(NAV_IN_MS), initialScale = 0.97f)
     val tabOut: ExitTransition = fadeOut(navFadeOut)
 
     val barIn: EnterTransition = slideInVertically(navOffset) { it }
