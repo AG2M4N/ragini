@@ -48,7 +48,7 @@ private val SHORTEST_BAR = 4.dp
 
 private val WEEKDAY = TextStyle(fontSize = 10.sp)
 private val DAY = TextStyle(fontSize = 11.sp, fontFeatureSettings = "tnum")
-private val AVERAGE = TextStyle(fontSize = 9.5.sp)
+private val AVERAGE = TextStyle(fontSize = 10.sp)
 private val BUBBLE = TextStyle(
     fontSize = 11.sp,
     fontWeight = FontWeight.Bold,
@@ -124,9 +124,34 @@ private fun DrawScope.drawBars(
     val bubbleHeight = measurer.measure("₹0", BUBBLE).size.height + 6.dp.toPx()
     val bubbleGap = 5.dp.toPx()
     val shortest = SHORTEST_BAR.toPx()
-    val tallest = (base - bubbleHeight - bubbleGap).coerceAtLeast(shortest)
+    // A strip along the top is kept for the average's caption, so that it
+    // never sits on a bar or on the value bubble.
+    val captionHeight = 16.dp.toPx()
+    val tallest = (base - bubbleHeight - bubbleGap - captionHeight).coerceAtLeast(shortest)
     val max = shown.maxOf { it.revenue }.coerceAtLeast(1.0)
     fun barHeight(revenue: Double) = (tallest * (revenue / max).toFloat()).coerceAtLeast(shortest)
+
+    // The average of the visible days: a dashed line drawn first, so the bars
+    // cover it, and a caption in the top strip. With no revenue at all the line
+    // would only underline the stubs.
+    if (average > 0) {
+        val y = base - tallest * (average / max).toFloat()
+        val dash = 4.dp.toPx()
+        val dashes = PathEffect.dashPathEffect(floatArrayOf(dash, dash))
+        drawLine(white(0.3f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), pathEffect = dashes)
+
+        val caption = measurer.measure("avg ${rupeeSign(average)}", AVERAGE)
+        val left = size.width - caption.size.width
+        val middle = captionHeight / 2
+        drawText(caption, white(0.7f), Offset(left, middle - caption.size.height / 2f))
+        drawLine(
+            white(0.5f),
+            Offset(left - 22.dp.toPx(), middle),
+            Offset(left - 6.dp.toPx(), middle),
+            1.dp.toPx(),
+            pathEffect = dashes,
+        )
+    }
 
     shown.forEachIndexed { index, point ->
         val on = index == selected
@@ -152,40 +177,6 @@ private fun DrawScope.drawBars(
         val left = (centre(selected) - width / 2).coerceIn(0f, (size.width - width).coerceAtLeast(0f))
         val top = base - barHeight(shown[selected].revenue) - bubbleGap - bubbleHeight
         Rect(Offset(left, top), Size(width, bubbleHeight))
-    }
-
-    // With no revenue at all the line would only underline the stubs.
-    if (average > 0) {
-        val y = base - tallest * (average / max).toFloat()
-        val dash = 4.dp.toPx()
-        drawLine(
-            color = white(0.35f),
-            start = Offset(0f, y),
-            end = Offset(size.width, y),
-            strokeWidth = 1.dp.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)),
-        )
-
-        val label = measurer.measure("avg ${rupeeSign(average)}", AVERAGE)
-        val box = Size(label.size.width + 8.dp.toPx(), label.size.height + 2.dp.toPx())
-        val gap = 2.dp.toPx()
-        val right = size.width - box.width
-        // Above the line at the right, unless the bubble is there.
-        val place = listOf(
-            Offset(right, y - gap - box.height),
-            Offset(right, y + gap),
-            Offset(0f, y - gap - box.height),
-        ).map { Rect(it, box) }.let { places ->
-            places.firstOrNull { bubble == null || !it.overlaps(bubble) } ?: places.last()
-        }
-        // The backing keeps the label readable where it crosses a bar.
-        drawRoundRect(
-            color = RaginiColors.indigoDeep,
-            topLeft = place.topLeft,
-            size = place.size,
-            cornerRadius = CornerRadius(4.dp.toPx()),
-        )
-        drawText(label, white(0.6f), place.topLeft + Offset(4.dp.toPx(), 1.dp.toPx()))
     }
 
     if (bubbleText != null && bubble != null) {

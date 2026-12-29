@@ -68,9 +68,33 @@ struct RevenueCandleChart: View {
         let bubbleSize = CGSize(width: valueSize.width + 16, height: valueSize.height + 6)
         let bubbleGap: CGFloat = 6
         let bottom = size.height - labelHeight - 6
-        let plot = bottom - bubbleSize.height - bubbleGap
+        // A strip along the top is kept for the average's caption, so that it
+        // never sits on a bar or on the value bubble.
+        let captionHeight: CGFloat = 16
+        let plot = bottom - bubbleSize.height - bubbleGap - captionHeight
         let highest = max(1, days.map(\.point.revenue).max() ?? 1)
         func barHeight(_ revenue: Double) -> CGFloat { max(4, CGFloat(revenue / highest) * plot) }
+
+        // The average of the visible days: a dashed line drawn first, so the
+        // bars cover it, and a caption in the top strip.
+        let average = (days.reduce(0) { $0 + $1.point.revenue } / Double(days.count)).rounded()
+        if average > 0 {
+            let y = bottom - CGFloat(average / highest) * plot
+            var line = Path()
+            line.move(to: CGPoint(x: 0, y: y))
+            line.addLine(to: CGPoint(x: size.width, y: y))
+            context.stroke(line, with: .color(white.opacity(0.3)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+
+            let caption = context.resolve(Text("avg " + DashboardFormat.amount(average))
+                .font(Theme.Fonts.sans(10).monospacedDigit())
+                .foregroundStyle(white.opacity(0.7)))
+            let width = caption.measure(in: size).width
+            context.draw(caption, at: CGPoint(x: size.width, y: captionHeight / 2), anchor: .trailing)
+            var sample = Path()
+            sample.move(to: CGPoint(x: size.width - width - 22, y: captionHeight / 2))
+            sample.addLine(to: CGPoint(x: size.width - width - 6, y: captionHeight / 2))
+            context.stroke(sample, with: .color(white.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+        }
 
         for (i, day) in days.enumerated() {
             let h = barHeight(day.point.revenue)
@@ -85,31 +109,6 @@ struct RevenueCandleChart: View {
             CGRect(x: min(max(center(i) - bubbleSize.width / 2, 0), size.width - bubbleSize.width),
                    y: bottom - barHeight(days[i].point.revenue) - bubbleGap - bubbleSize.height,
                    width: bubbleSize.width, height: bubbleSize.height)
-        }
-
-        // Average of the visible days. Its label sits above the line at the
-        // right; with the bubble there, below the line, or else at the left.
-        let average = (days.reduce(0) { $0 + $1.point.revenue } / Double(days.count)).rounded()
-        if average > 0 {
-            let y = bottom - CGFloat(average / highest) * plot
-            var line = Path()
-            line.move(to: CGPoint(x: 0, y: y))
-            line.addLine(to: CGPoint(x: size.width, y: y))
-            context.stroke(line, with: .color(white.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-
-            let label = context.resolve(Text("avg " + DashboardFormat.amount(average))
-                .font(Theme.Fonts.sans(9.5).monospacedDigit())
-                .foregroundStyle(white.opacity(0.6)))
-            let text = label.measure(in: size)
-            let box = CGSize(width: text.width + 8, height: text.height + 2)
-            let right = size.width - box.width
-            let above = y - 2 - box.height
-            let places = [CGPoint(x: right, y: above), CGPoint(x: right, y: y + 2), CGPoint(x: 0, y: above)]
-                .map { CGRect(origin: $0, size: box) }
-            let place = places.first { rect in bubble.map { !rect.intersects($0) } ?? true } ?? places[2]
-            // The backing keeps the label readable where it crosses a bar.
-            context.fill(Path(roundedRect: place, cornerRadius: 4), with: .color(Theme.Colors.indigoDeep))
-            context.draw(label, at: CGPoint(x: place.midX, y: place.midY))
         }
 
         if let value, let bubble {

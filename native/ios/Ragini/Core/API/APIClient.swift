@@ -28,6 +28,9 @@ actor APIClient {
     private let urlSession: URLSession
     private var onAuthExpired: @Sendable () async -> Void
     private var refreshTask: Task<RefreshOutcome, Never>?
+    /// Called when a request could not be delivered at all; returns whether
+    /// the connection was repaired and the request is worth sending again.
+    private var onConnectionLost: @Sendable () async -> Bool = { false }
 
     /// - Parameter baseURL: asked before every request, because the address
     ///   changes at runtime (clinic Wi-Fi ↔ Tailscale forwarder).
@@ -55,6 +58,10 @@ actor APIClient {
 
     func setOnAuthExpired(_ handler: @escaping @Sendable () async -> Void) {
         onAuthExpired = handler
+    }
+
+    func setOnConnectionLost(_ handler: @escaping @Sendable () async -> Bool) {
+        onConnectionLost = handler
     }
 
     // MARK: Calls
@@ -105,7 +112,21 @@ actor APIClient {
         case .token(let t): token = t
         }
 
-        var (data, status) = try await attempt(token: token)
+        var data: Data
+        var status: Int
+        do {
+            (data, status) = try await attempt(token: token)
+        } catch let lost as Undelivered {
+            // Nothing reached the server, so sending again cannot repeat an
+            // action. Typical cause: iOS closed the Tailscale forwarder's
+            // socket while the app was in the background.
+            guard await onConnectionLost() else { throw lost.error }
+            do {
+                (data, status) = try await attempt(token: token)
+            } catch let again as Undelivered {
+                throw again.error
+            }
+        }
         if status == 401, case .session = auth, tokens.state.refreshToken != nil {
             switch await refresh(replacing: token) {
             case .renewed(let fresh): (data, status) = try await attempt(token: fresh)
@@ -159,6 +180,8 @@ actor APIClient {
             return .rejected
         } catch let error as APIError {
             return .failed(error)
+        } catch let lost as Undelivered {
+            return .failed(lost.error)
         } catch {
             return .failed(APIError(status: 0, message: error.localizedDescription))
         }
@@ -175,8 +198,18 @@ actor APIClient {
             return (data, http.statusCode)
         } catch let error as URLError {
             if error.code == .cancelled { throw CancellationError() }
-            throw APIError(status: 0, message: Self.describe(error))
+            let failure = APIError(status: 0, message: Self.describe(error))
+            // Refused outright, or (for a read) dropped before any answer.
+            let undelivered = error.code == .cannotConnectToHost
+                || (error.code == .networkConnectionLost && req.httpMethod == "GET")
+            if undelivered { throw Undelivered(error: failure) }
+            throw failure
         }
+    }
+
+    /// A request that certainly did not take effect on the server.
+    private struct Undelivered: Error {
+        let error: APIError
     }
 
     private static func describe(_ error: URLError) -> String {

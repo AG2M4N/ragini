@@ -128,6 +128,11 @@ struct LoginView: View {
             // While not connected, ConnectionStatus above shows all this.
             if let route = model.connection.route {
                 Badge("Connected · \(route.label)", tone: .good, dot: true).padding(.top, 6)
+                // Which Tailscale network this phone joined: signing in to
+                // another one would leave the clinic server unreachable.
+                if route == .tailscale, let identity = model.connection.tailscaleIdentity {
+                    Text("Tailscale: \(identity)").textStyle(.mute).multilineTextAlignment(.center)
+                }
                 ConnectionModeMenu().padding(.top, 6)
             }
         }

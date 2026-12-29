@@ -45,6 +45,7 @@ final class AppModel {
     func start() async {
         guard !isLoaded else { return }
         await session.client.setOnAuthExpired { [weak self] in await self?.sessionExpired() }
+        await session.client.setOnConnectionLost { [connection] in await connection.repair() }
         user = session.currentUser
         isLoaded = true
         connection.start()

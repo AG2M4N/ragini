@@ -31,6 +31,8 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +63,7 @@ func Start(stateDir, hostname string) error {
 	if stateDir == "" {
 		return errors.New("tailnet: stateDir is required")
 	}
+	logs.keepIn(filepath.Join(stateDir, "ragini-tailnet.log"))
 	s := &tsnet.Server{
 		Dir:      stateDir,
 		Hostname: hostname,
@@ -150,6 +153,7 @@ func Proxy(targetBaseURL string) (string, error) {
 	if p, ok := proxies[targetBaseURL]; ok {
 		return p.baseURL(), nil
 	}
+	logs.logf("tailnet: starting the forwarder to %s", targetBaseURL)
 	target, err := url.Parse(targetBaseURL)
 	if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
 		return "", fmt.Errorf("tailnet: %q is not an http(s) URL", targetBaseURL)
@@ -182,6 +186,8 @@ func Resume(targetBaseURL string) string {
 	}
 	if err := p.reopen(); err != nil {
 		logs.logf("tailnet: reopening forwarder: %v", err)
+	} else {
+		logs.logf("tailnet: forwarder reopened on port %d", p.port)
 	}
 	return p.baseURL()
 }
@@ -240,7 +246,13 @@ func newProxy(s *tsnet.Server, target *url.URL) (*proxy, error) {
 	p.tr = &http.Transport{
 		// Every outgoing connection is made through the embedded node, which
 		// also resolves MagicDNS names.
-		DialContext:           s.Dial,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			// Fail in good time with a reason, rather than leave the app
+			// waiting for its own, longer, timeout.
+			ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			return s.Dial(ctx, network, addr)
+		},
 		MaxIdleConns:          8,
 		IdleConnTimeout:       60 * time.Second,
 		TLSHandshakeTimeout:   15 * time.Second,
@@ -321,6 +333,26 @@ type logRing struct {
 	lines []string
 	last  string // last message, without its timestamp
 	max   int
+	file  *os.File // also kept on disk, so a developer can read it off the phone
+	size  int64
+}
+
+// keepIn also writes the log to a file, which survives the app being closed.
+// The file starts afresh once it passes 512 KB.
+func (l *logRing) keepIn(path string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.file != nil {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	if info, err := f.Stat(); err == nil {
+		l.size = info.Size()
+	}
+	l.file = f
 }
 
 func newLogRing(max int) *logRing { return &logRing{max: max} }
@@ -336,6 +368,15 @@ func (l *logRing) logf(format string, args ...any) {
 	}
 	l.last = msg
 	l.lines = append(l.lines, time.Now().Format("15:04:05 ")+msg)
+	if l.file != nil {
+		if l.size > 512<<10 {
+			l.file.Truncate(0)
+			l.file.Seek(0, 0)
+			l.size = 0
+		}
+		n, _ := l.file.WriteString(time.Now().Format("2006-01-02 15:04:05 ") + msg + "\n")
+		l.size += int64(n)
+	}
 	if len(l.lines) > l.max {
 		l.lines = l.lines[len(l.lines)-l.max:]
 	}

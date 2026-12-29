@@ -22,6 +22,12 @@ struct ConnectionCard: View {
                 .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.Colors.paperDim)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
+            if let identity = connection.tailscaleIdentity {
+                Text("Tailscale: \(identity)")
+                    .font(Theme.Fonts.sans(11)).foregroundStyle(Theme.Colors.paperDim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+            }
 
             RecordsWrapLayout(spacing: Theme.Spacing.sm) {
                 ForEach(ConnectionMode.allCases) { mode in

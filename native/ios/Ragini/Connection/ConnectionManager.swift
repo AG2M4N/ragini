@@ -63,6 +63,10 @@ final class ConnectionManager {
     @ObservationIgnored private var baseURL: String
     @ObservationIgnored private var followTask: Task<Void, Never>?
     @ObservationIgnored private var recheckTask: Task<Void, Never>?
+    @ObservationIgnored private var repairTask: Task<Bool, Never>?
+    /// This phone's name and the Tailscale network it joined, once known —
+    /// shown so that a sign-in to the wrong network is easy to spot.
+    private(set) var tailscaleIdentity: String?
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
     @ObservationIgnored private var started = false
 
@@ -126,6 +130,24 @@ final class ConnectionManager {
     }
 
     func returnedToForeground() { recheck() }
+
+    /// A request could not be delivered at all. Looks at the connection again
+    /// (on the Tailscale route this reopens the forwarder) and says whether
+    /// the request is worth sending once more. Simultaneous callers share one
+    /// attempt.
+    func repair() async -> Bool {
+        if let repairTask { return await repairTask.value }
+        let task = Task { @MainActor [weak self] () -> Bool in
+            guard let self, self.started else { return false }
+            self.recheck()
+            await self.recheckTask?.value
+            return self.hasConnected
+        }
+        repairTask = task
+        let repaired = await task.value
+        repairTask = nil
+        return repaired
+    }
 
     /// Removes this phone from the Tailscale network; using Tailscale again
     /// needs a new sign-in.
@@ -197,6 +219,8 @@ final class ConnectionManager {
                 }
                 let status = try await TailnetNode.status()
                 guard !Task.isCancelled else { return }
+                let identity = [status.hostname, status.tailnet].filter { !$0.isEmpty }.joined(separator: " · ")
+                if tailscaleIdentity != identity { tailscaleIdentity = identity.isEmpty ? nil : identity }
                 if status.state == "Running" {
                     notRunning = 0
                     if !forwarding {
