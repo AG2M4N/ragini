@@ -14,8 +14,10 @@ struct RevenueTrendCard: View {
                 Text(DashboardFormat.amount(total))
                     .font(Theme.Fonts.serif(26).monospacedDigit()).tracking(-0.4)
                     .foregroundStyle(Theme.Colors.paper)
+                    .rolls(total)
                 Text("\(indianNumber(bookings)) booking\(bookings == 1 ? "" : "s")")
                     .font(Theme.Fonts.sans(12)).foregroundStyle(Theme.Colors.paperDim)
+                    .rolls(bookings)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.6)
@@ -25,7 +27,8 @@ struct RevenueTrendCard: View {
                     .font(Theme.Fonts.sans(13)).foregroundStyle(Theme.Colors.paperDim)
                     .padding(.top, Theme.Spacing.md)
             } else {
-                Canvas { context, size in draw(in: &context, size: size) }
+                Grow(delay: 0.15) { TrendDrawing(series: series, selected: selected, peak: peak, peakText: peakText, grow: $0) }
+                    .animation(Motion.chart, value: series)
                     .frame(height: 150)
                     .padding(.top, Theme.Spacing.md)
                     .accessibilityElement()
@@ -56,15 +59,45 @@ struct RevenueTrendCard: View {
         }
         return parts.joined(separator: ", ")
     }
+}
 
-    // MARK: Drawing
+/// The curve. The heights, the ring's place and how much of the line has been
+/// drawn are numbers that SwiftUI animates; the texts are always the final ones.
+private struct TrendDrawing: View, Animatable {
+    let series: [RevenuePoint]
+    let peak: Int?
+    let peakText: String?
+    /// Highest value of the scale.
+    private let top: Double
+    private var values: ChartValues
+
+    init(series: [RevenuePoint], selected: Int, peak: Int?, peakText: String?, grow: Double) {
+        self.series = series
+        self.peak = peak
+        self.peakText = peakText
+        let top = DashboardFormat.axisTop(series.map(\.revenue).max() ?? 0)
+        self.top = top
+        values = ChartValues([grow, Double(selected)] + series.map { max(0, $0.revenue) / top })
+    }
+
+    var animatableData: ChartValues {
+        get { values }
+        set { values = newValue }
+    }
+
+    var body: some View {
+        Canvas { context, size in draw(in: &context, size: size) }
+    }
 
     private func draw(in context: inout GraphicsContext, size: CGSize) {
+        guard values.v.count >= series.count + 2 else { return }
+        let grow = values.v[0], position = values.v[1]
+        /// Things that appear once the line has been drawn.
+        let after = min(1, max(0, (grow - 0.7) / 0.3))
         func label(_ text: String, _ color: Color = Theme.Colors.paperDim) -> GraphicsContext.ResolvedText {
             context.resolve(Text(text).font(Theme.Fonts.sans(10).monospacedDigit()).foregroundStyle(color))
         }
 
-        let top = DashboardFormat.axisTop(series.map(\.revenue).max() ?? 0)
         let levels = [0, top / 2, top].map { (value: $0, text: label(DashboardFormat.compactRupees($0))) }
         let axisWidth = levels.map { $0.text.measure(in: size).width }.max() ?? 0
         let textHeight = levels[0].text.measure(in: size).height
@@ -72,17 +105,17 @@ struct RevenueTrendCard: View {
         let plot = CGRect(x: axisWidth + 8, y: textHeight + 10,
                           width: size.width - axisWidth - 8 - 7,
                           height: size.height - 2 * textHeight - 18)
-        func y(_ revenue: Double) -> CGFloat { plot.maxY - CGFloat(max(0, revenue) / top) * plot.height }
-        let points = series.enumerated().map { i, p in
-            CGPoint(x: plot.minX + plot.width * CGFloat(i) / CGFloat(series.count - 1), y: y(p.revenue))
+        func y(share: Double) -> CGFloat { plot.maxY - CGFloat(share) * plot.height }
+        let points = series.indices.map { i in
+            CGPoint(x: plot.minX + plot.width * CGFloat(i) / CGFloat(series.count - 1), y: y(share: values.v[i + 2]))
         }
 
         for level in levels {
             var line = Path()
-            line.move(to: CGPoint(x: plot.minX, y: y(level.value)))
-            line.addLine(to: CGPoint(x: size.width, y: y(level.value)))
+            line.move(to: CGPoint(x: plot.minX, y: y(share: level.value / top)))
+            line.addLine(to: CGPoint(x: size.width, y: y(share: level.value / top)))
             context.stroke(line, with: .color(Theme.Colors.paper.opacity(0.08)), lineWidth: 1)
-            context.draw(level.text, at: CGPoint(x: 0, y: y(level.value)), anchor: .leading)
+            context.draw(level.text, at: CGPoint(x: 0, y: y(share: level.value / top)), anchor: .leading)
         }
 
         let line = Self.smoothLine(through: points)
@@ -90,26 +123,33 @@ struct RevenueTrendCard: View {
         area.addLine(to: CGPoint(x: plot.maxX, y: plot.maxY))
         area.addLine(to: CGPoint(x: plot.minX, y: plot.maxY))
         area.closeSubpath()
-        context.fill(area, with: .linearGradient(
+        var shade = context
+        shade.opacity = after
+        shade.fill(area, with: .linearGradient(
             Gradient(colors: [Theme.Colors.accent.opacity(0.35), Theme.Colors.accent.opacity(0)]),
             startPoint: CGPoint(x: 0, y: points.map(\.y).min() ?? plot.minY),
             endPoint: CGPoint(x: 0, y: plot.maxY)))
-        context.stroke(line, with: .color(Theme.Colors.accent),
+        context.stroke(line.trimmedPath(from: 0, to: grow), with: .color(Theme.Colors.accent),
                        style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
 
         func circle(_ center: CGPoint, _ radius: CGFloat) -> Path {
             Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
         }
-        if points.indices.contains(selected) {
-            context.stroke(circle(points[selected], 6), with: .color(Theme.Colors.paper), lineWidth: 2)
+        if position >= 0, position <= Double(points.count - 1) {
+            // On its way from one day to another the ring follows the curve's points.
+            let left = Int(position), right = min(left + 1, points.count - 1)
+            let part = CGFloat(position - Double(left))
+            let ring = CGPoint(x: points[left].x + (points[right].x - points[left].x) * part,
+                               y: points[left].y + (points[right].y - points[left].y) * part)
+            shade.stroke(circle(ring, 6), with: .color(Theme.Colors.paper), lineWidth: 2)
         }
         if let peak, let peakText {
-            context.fill(circle(points[peak], 4), with: .color(Theme.Colors.mint))
+            shade.fill(circle(points[peak], 4), with: .color(Theme.Colors.mint))
             let text = label(peakText, Theme.Colors.paper2)
             let half = text.measure(in: size).width / 2
             // Kept clear of the scale's labels in the left margin.
             let x = min(max(points[peak].x, plot.minX + half), size.width - half)
-            context.draw(text, at: CGPoint(x: x, y: points[peak].y - 8), anchor: .bottom)
+            shade.draw(text, at: CGPoint(x: x, y: points[peak].y - 8), anchor: .bottom)
         }
 
         let last = series.count - 1

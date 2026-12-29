@@ -26,5 +26,7 @@ struct Badge: View {
         .padding(.vertical, 3)
         .background(tone.background, in: Capsule())
         .fixedSize()
+        .contentTransition(.opacity)
+        .animation(Motion.standard, value: text)
     }
 }

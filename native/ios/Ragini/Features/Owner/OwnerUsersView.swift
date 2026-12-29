@@ -2,7 +2,7 @@ import SwiftUI
 
 struct OwnerUsersView: View {
     @Environment(AppModel.self) private var model
-    @State private var users = Loader<[User]>()
+    @State private var users = Loader<[User]>("users")
     @State private var showNew = false
     @State private var editing: User?
 
@@ -13,9 +13,12 @@ struct OwnerUsersView: View {
             Button("+ New") { showNew = true }.buttonStyle(.ownerCompact(.primary))
         } content: {
             LoadStateView(users) { await load() }
-            ForEach(users.value ?? []) { user in card(user) }
+            ForEach(Array((users.value ?? []).enumerated()), id: \.element.id) { i, user in
+                card(user).entrance(i).transition(.opacity)
+            }
         }
-        .task { await load() }
+        .animation(Motion.standard, value: users.value)
+        .loads { await load() }
         .modalSheet(isPresented: $showNew, title: "New user") {
             NewUserForm { created in
                 showNew = false
@@ -185,7 +188,7 @@ private struct RolePicker: View {
                          border: on ? .clear : Theme.Colors.border2, lineWidth: 1)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

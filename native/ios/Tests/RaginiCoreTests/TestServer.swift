@@ -44,7 +44,7 @@ struct TestServer: Decodable {
         let tokens = InMemoryTokenStore(state)
         let url = baseUrl
         return Session(tokens: tokens,
-                       client: APIClient(baseURL: { url }, tokens: tokens, onAuthExpired: onAuthExpired))
+                       client: APIClient(baseURL: { _ in url }, tokens: tokens, onAuthExpired: onAuthExpired))
     }
 
     /// An account holds one session at a time, so sign-ins here use `force`.

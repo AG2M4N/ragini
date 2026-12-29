@@ -23,6 +23,7 @@ struct AttentionCard: View {
                     .font(Theme.Fonts.serif(30).monospacedDigit())
                     .tracking(-0.6)
                     .foregroundStyle(count > 0 ? Theme.Colors.accent : Theme.Colors.paper)
+                    .rolls(count)
                     .lineLimit(1)
                     .fixedSize()
                     .frame(minWidth: 28, alignment: .leading)
@@ -31,6 +32,7 @@ struct AttentionCard: View {
                         .font(Theme.Fonts.sans(13.5)).foregroundStyle(Theme.Colors.paper)
                     Text(sub)
                         .font(Theme.Fonts.sans(11.5)).foregroundStyle(Theme.Colors.paperMute)
+                        .rolls(sub)
                 }
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -51,6 +53,7 @@ struct AttentionCard: View {
                 .surface(configuration.isPressed ? Theme.Colors.cardAlt : Theme.Colors.card,
                          border: configuration.isPressed ? Theme.Colors.border2 : Theme.Colors.border)
                 .contentShape(Rectangle())
+                .modifier(PressEffect(pressed: configuration.isPressed, scale: 0.985))
         }
     }
 }

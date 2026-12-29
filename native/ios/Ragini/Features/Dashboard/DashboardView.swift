@@ -5,11 +5,11 @@ import SwiftUI
 struct DashboardView: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
-    @State private var stats = Loader<Stats>()
+    @State private var stats = Loader<Stats>(Snapshots.stats)
     /// Owner only.
-    @State private var recent = Loader<[RecordSummary]>()
-    /// Every unpaid record (a small set): dues per day and month are added up here.
-    @State private var dues = Loader<[RecordSummary]>()
+    @State private var recent = Loader<[RecordSummary]>("recent")
+    /// What is unpaid, per booking date.
+    @State private var dues = Loader<[DayDues]>(Snapshots.dues)
     @State private var showMenu = false
     /// The day picked in the chart, as an index into the series; nil = today.
     @State private var selectedIndex: Int?
@@ -20,14 +20,14 @@ struct DashboardView: View {
         Screen(title: "Hello, \(greetingName).", crumb: Self.todayLabel(),
                onRefresh: { await load() },
                onMenu: model.isOwner ? { showMenu = true } : nil) {
-            serverStatus
+            serverStatus.entrance(0)
             if let s = stats.value {
                 figures(s)
-                attention(s)
+                attention(s).entrance(7)
             } else {
-                LoadStateView(stats) { await loadStats() }
+                LoadStateView(stats, retry: loadStats) { DashboardSkeleton(owner: model.isOwner) }
             }
-            if model.isOwner { recentActivity }
+            if model.isOwner { recentActivity.entrance(8) }
         }
         .ownerMenu(isPresented: $showMenu)
         .polling(every: 30) { await load() }
@@ -48,7 +48,8 @@ struct DashboardView: View {
 
     private func loadDues() async {
         await dues.load {
-            try await model.api.records.list(RecordsQuery(paidStatus: "due", limit: 500)).records
+            // A few hundred at most; only the sums are kept.
+            DayDues.byDate(try await model.api.records.list(RecordsQuery(paidStatus: "due", limit: 500)).records)
         }
     }
 
@@ -59,16 +60,20 @@ struct DashboardView: View {
 
     // MARK: Server status
 
-    /// The stats request doubles as the check that the server is reachable.
+    /// Whether the figures below are current; if not, from when they are. The
+    /// stats request doubles as the check that the server is reachable.
     private var serverStatus: some View {
+        let connected = model.connection.isReady
         let (text, color): (String, Color) =
-            stats.error != nil ? ("Server offline", Theme.Colors.bad)
-            : stats.value != nil ? ("Server online", Theme.Colors.good)
-            : ("Checking server…", Theme.Colors.paperMute)
+            connected && stats.error != nil ? ("Server offline", Theme.Colors.bad)
+            : connected && stats.isFresh ? ("Server online", Theme.Colors.good)
+            : stats.fetchedAt.map { (numbersFrom($0), Theme.Colors.paperMute) }
+            ?? ("Checking server…", Theme.Colors.paperMute)
         return HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
-            Text(text).textStyle(.dim)
+            StatusDot(color: color)
+            Text(text).textStyle(.dim).contentTransition(.opacity)
         }
+        .animation(Motion.standard, value: text)
         .padding(.bottom, Theme.Spacing.sm)
     }
 
@@ -80,17 +85,21 @@ struct DashboardView: View {
         let last = series.count - 1
         let selected = min(max(selectedIndex ?? last, 0), last) // -1 when there is no series
         let day = selected >= 0 ? series[selected] : nil
-        let isToday = selected == last
+        let isLatest = selected == last
+        // The figures can be saved ones from an earlier day.
+        let endsToday = series.last.map { $0.date == Self.format(Date(), "yyyy-MM-dd") } ?? true
+        let isToday = isLatest && endsToday
 
         if model.isOwner {
-            hero(series: series, selected: selected, day: day, isToday: isToday)
-            RevenueTrendCard(series: series, selected: selected)
+            hero(series: series, selected: selected, day: day, isToday: isToday,
+                 back: isLatest ? nil : endsToday ? "Today ›" : "Latest ›").entrance(1)
+            RevenueTrendCard(series: series, selected: selected).entrance(2)
         }
 
         // The selected day's figures: they change with the chart.
         let when = isToday ? "today" : "that day"
         let due = total(where: { isoDate($0) == day?.date })
-        tiles {
+        tiles(3) {
             StatTile(label: "Outstanding",
                      value: due.map { "₹" + indianNumber($0.amount) } ?? "—",
                      hint: due.map { "\(when) · \(Self.records($0.count))" } ?? when,
@@ -103,38 +112,47 @@ struct DashboardView: View {
 
         if model.isOwner {
             monthStats(series, discounts: s.totalDiscount)
-            DuesByAgeCard(upTo7: s.dues0to7, upTo30: s.dues8to30, older: s.dues30plus)
+            DuesByAgeCard(upTo7: s.dues0to7, upTo30: s.dues8to30, older: s.dues30plus).entrance(6)
         }
     }
 
-    private func hero(series: [RevenuePoint], selected: Int, day: RevenuePoint?, isToday: Bool) -> some View {
+    /// - Parameter back: title of the button to the newest day, unless it is selected.
+    private func hero(series: [RevenuePoint], selected: Int, day: RevenuePoint?, isToday: Bool,
+                      back: String?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 DashboardCaption(isToday ? "Today's revenue" : Self.dayLabel(day?.date),
                                  color: Theme.Colors.paper.opacity(0.7))
+                    .rolls(selected)
                 Spacer(minLength: Theme.Spacing.sm)
-                if !isToday {
+                if let back {
                     Button {
-                        selectedIndex = nil
-                        windowStart = nil
+                        withAnimation(Motion.standard) {
+                            selectedIndex = nil
+                            windowStart = nil
+                        }
                     } label: {
-                        Text("Today ›")
+                        Text(back)
                             .font(Theme.Fonts.sans(12, .semibold))
                             .foregroundStyle(Theme.Colors.accent)
                             .contentShape(Rectangle().inset(by: -12))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
+                    .transition(.opacity)
                 }
             }
-            (Text("₹").font(Theme.Fonts.serif(30)).foregroundStyle(Theme.Colors.paper.opacity(0.7))
-                + Text(indianNumber(day?.revenue ?? 0))
-                .font(Theme.Fonts.serif(48).monospacedDigit()).foregroundStyle(Theme.Colors.paper))
-                .tracking(-1.2)
+            // Counts up only when there was nothing before.
+            CountingText(value: day?.revenue ?? 0, fromZero: stats.isFresh) { amount in
+                (Text("₹").font(Theme.Fonts.serif(30)).foregroundStyle(Theme.Colors.paper.opacity(0.7))
+                    + Text(indianNumber(amount))
+                    .font(Theme.Fonts.serif(48).monospacedDigit()).foregroundStyle(Theme.Colors.paper))
+                    .tracking(-1.2)
+            }
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .padding(.top, 6)
             if let day, let before = DashboardFormat.previousRevenue(in: series, at: selected) {
-                ChangePill(now: day.revenue, before: before).padding(.top, 6)
+                ChangePill(now: day.revenue, before: before).padding(.top, 6).transition(.opacity)
             }
             if series.count >= 2 {
                 RevenueCandleChart(series: series, start: start(in: series), selected: selected) {
@@ -148,7 +166,9 @@ struct DashboardView: View {
 
     @ViewBuilder
     private func monthStats(_ series: [RevenuePoint], discounts: Double) -> some View {
-        let now = Date()
+        // Of the month the figures are from, which saved ones may have left.
+        let now = stats.fetchedAt ?? Date()
+        let isThisMonth = Calendar.current.isDate(now, equalTo: Date(), toGranularity: .month)
         let isoMonth = Self.format(now, "yyyy-MM")
         let points = series.filter { $0.date.hasPrefix(isoMonth) }
         let revenue = points.reduce(0) { $0 + $1.revenue }
@@ -160,12 +180,12 @@ struct DashboardView: View {
         let rate = collected.map { revenue > 0 ? $0 / revenue : 0 }
         let average = bills > 0 ? (revenue / Double(bills)).rounded() : 0
 
-        sectionLabel("Stats · this month")
-        tiles {
+        sectionLabel("Stats · " + (isThisMonth ? "this month" : Self.format(now, "MMMM"))).entrance(4)
+        tiles(4) {
             StatTile(label: "Total revenue", value: "₹" + Self.short(revenue), hint: "\(bills) bills")
             StatTile(label: "Collected", value: collected.map { "₹" + Self.short($0) } ?? "—", hint: "received")
         }
-        tiles {
+        tiles(5) {
             StatTile(label: "Outstanding",
                      value: due.map { "₹" + indianNumber($0.amount) } ?? "—",
                      hint: due.map { Self.records($0.count) },
@@ -173,16 +193,14 @@ struct DashboardView: View {
             StatTile(label: "Avg bill", value: "₹" + Self.short(average), hint: "payable / bill")
         }
         CollectionCard(rate: rate, collected: collected, outstanding: due?.amount, discounts: discounts)
+            .entrance(6)
     }
 
     /// Unpaid balances of the records whose DD/MM/YYYY date matches; nil until loaded.
     private func total(where matches: (String) -> Bool) -> (amount: Double, count: Int)? {
-        guard let records = dues.value else { return nil }
-        let hits = records.filter { r in
-            guard let date = r.date, !date.isEmpty else { return false }
-            return matches(date)
-        }
-        return (hits.reduce(0) { $0 + $1.balance }, hits.count)
+        guard let days = dues.value else { return nil }
+        let hits = days.filter { matches($0.date) }
+        return (hits.reduce(0) { $0 + $1.amount }, hits.reduce(0) { $0 + $1.count })
     }
 
     // MARK: Chart selection
@@ -197,11 +215,13 @@ struct DashboardView: View {
         let last = series.count - 1
         let new = min(max(index, 0), last)
         let start = start(in: series)
-        selectedIndex = new == last ? nil : new
-        if new < start {
-            windowStart = new
-        } else if new >= start + RevenueCandleChart.window {
-            windowStart = new - RevenueCandleChart.window + 1
+        withAnimation(Motion.standard) {
+            selectedIndex = new == last ? nil : new
+            if new < start {
+                windowStart = new
+            } else if new >= start + RevenueCandleChart.window {
+                windowStart = new - RevenueCandleChart.window + 1
+            }
         }
     }
 
@@ -210,8 +230,8 @@ struct DashboardView: View {
     @ViewBuilder
     private func attention(_ s: Stats) -> some View {
         let review = s.reportsPending + s.reportsMismatch + s.reportsStuck
-        sectionLabel("Needs attention")
-        VStack(spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            sectionLabel("Needs attention")
             AttentionCard(glyph: "✓", color: Theme.Colors.mint, count: s.reportsReady,
                           title: "Reports ready to send via WhatsApp",
                           sub: "Patient phone present, report uploaded") { router.show(.records) }
@@ -226,25 +246,28 @@ struct DashboardView: View {
 
     // MARK: Recent activity
 
-    @ViewBuilder
     private var recentActivity: some View {
-        sectionLabel("Recent activity")
-        if recent.value == nil, recent.error != nil {
-            LoadStateView(recent) { await loadRecent() }
-        } else {
-            Card(flush: true) {
-                if let records = recent.value {
-                    if records.isEmpty { EmptyNote("No records yet.") }
-                    ForEach(Array(records.enumerated()), id: \.element.id) { i, record in
-                        if i > 0 { Hairline() }
-                        Button { router.open(.recordDetail(id: record.id)) } label: { RecentRow(record: record) }
-                            .buttonStyle(.plain)
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            sectionLabel("Recent activity")
+            if recent.value == nil, recent.error != nil {
+                LoadStateView(recent) { await loadRecent() }
+            } else {
+                Card(flush: true) {
+                    if let records = recent.value {
+                        if records.isEmpty { EmptyNote("No records yet.") }
+                        ForEach(records) { record in
+                            VStack(spacing: 0) {
+                                if record.id != records.first?.id { Hairline() }
+                                Button { router.open(record) } label: { RecentRow(record: record) }
+                                    .buttonStyle(.pressRow)
+                            }
+                            .transition(.opacity)
+                        }
+                    } else {
+                        RecentSkeleton().transition(.opacity)
                     }
-                } else {
-                    Text("Loading…")
-                        .font(Theme.Fonts.sans(13)).foregroundStyle(Theme.Colors.paperDim)
-                        .padding(Theme.Spacing.lg)
                 }
+                .animation(Motion.gentle, value: recent.value?.map(\.id))
             }
         }
     }
@@ -256,14 +279,14 @@ struct DashboardView: View {
             .font(Theme.Fonts.sans(11)).tracking(1.2).textCase(.uppercase)
             .foregroundStyle(Theme.Colors.paperMute)
             .padding(.top, Theme.Spacing.sm)
-            .padding(.bottom, -Theme.Spacing.xs)
             .accessibilityAddTraits(.isHeader)
     }
 
     /// A row of tiles of equal width and height.
-    private func tiles<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    private func tiles<Content: View>(_ step: Int, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: Theme.Spacing.sm) { content() }
             .fixedSize(horizontal: false, vertical: true)
+            .entrance(step)
     }
 
     // MARK: Text

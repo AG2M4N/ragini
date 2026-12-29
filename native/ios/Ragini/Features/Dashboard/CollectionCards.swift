@@ -34,16 +34,23 @@ struct CollectionCard: View {
         let percent = rate.map { "\(Int(($0 * 100).rounded()))%" } ?? "—"
         return ZStack {
             Circle().stroke(Theme.Colors.ink3, lineWidth: 14)
-            if share > 0 {
-                Circle().trim(from: 0, to: share)
-                    .stroke(color, style: StrokeStyle(lineWidth: 14, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+            Grow { grow in
+                if share > 0 {
+                    Circle().trim(from: 0, to: share * grow)
+                        .stroke(color, style: StrokeStyle(lineWidth: 14, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .opacity(grow > 0 ? 1 : 0) // or its round cap would show as a dot
+                        .animation(Motion.chart, value: share)
+                } else {
+                    Color.clear
+                }
             }
             Text(percent)
                 .font(Theme.Fonts.serif(20).monospacedDigit())
                 .foregroundStyle(Theme.Colors.paper)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                .rolls(percent)
                 .frame(width: 58)
         }
         .padding(7) // the stroke is centred on the circle's edge
@@ -74,7 +81,8 @@ struct DuesByAgeCard: View {
                     .font(Theme.Fonts.sans(14, .medium)).foregroundStyle(Theme.Colors.mint)
                     .padding(.top, Theme.Spacing.md)
             } else {
-                Canvas { context, size in draw(in: &context, size: size) }
+                Grow { StackedBar(amounts: buckets.map(\.amount), colors: buckets.map(\.color), grow: $0) }
+                    .animation(Motion.chart, value: buckets.map(\.amount))
                     .frame(height: 14)
                     .clipShape(Capsule())
                     .padding(.top, Theme.Spacing.md)
@@ -88,16 +96,35 @@ struct DuesByAgeCard: View {
             }
         }
     }
+}
 
-    private func draw(in context: inout GraphicsContext, size: CGSize) {
-        let parts = buckets.filter { $0.amount > 0 }
-        let total = parts.reduce(0) { $0 + $1.amount }
-        let room = size.width - 2 * CGFloat(parts.count - 1)
-        var x: CGFloat = 0
-        for part in parts {
-            let width = room * CGFloat(part.amount / total)
-            context.fill(Path(CGRect(x: x, y: 0, width: width, height: size.height)), with: .color(part.color))
-            x += width + 2
+/// Coloured parts of one bar, which grow from the left.
+private struct StackedBar: View, Animatable {
+    let colors: [Color]
+    private var values: ChartValues
+
+    init(amounts: [Double], colors: [Color], grow: Double) {
+        self.colors = colors
+        let total = max(1, amounts.reduce(0) { $0 + max(0, $1) })
+        values = ChartValues([grow] + amounts.map { max(0, $0) / total })
+    }
+
+    var animatableData: ChartValues {
+        get { values }
+        set { values = newValue }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let shares = Array(values.v.dropFirst())
+            let room = size.width - 2 * CGFloat(max(0, shares.filter { $0 > 0 }.count - 1))
+            var x: CGFloat = 0
+            context.clip(to: Path(CGRect(x: 0, y: 0, width: size.width * CGFloat(values.v.first ?? 1), height: size.height)))
+            for (share, color) in zip(shares, colors) where share > 0 {
+                let width = room * CGFloat(share)
+                context.fill(Path(CGRect(x: x, y: 0, width: width, height: size.height)), with: .color(color))
+                x += width + 2
+            }
         }
     }
 }

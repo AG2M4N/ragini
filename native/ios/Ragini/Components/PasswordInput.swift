@@ -30,7 +30,7 @@ struct PasswordInput: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .accessibilityLabel(show ? "Hide password" : "Show password")
         }
     }

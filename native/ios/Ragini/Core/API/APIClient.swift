@@ -23,7 +23,7 @@ actor APIClient {
         case failed(APIError)
     }
 
-    private let baseURL: @Sendable () async -> String
+    private let baseURL: @Sendable (_ isRead: Bool) async throws -> String
     private let tokens: TokenStore
     private let urlSession: URLSession
     private var onAuthExpired: @Sendable () async -> Void
@@ -33,10 +33,12 @@ actor APIClient {
     private var onConnectionLost: @Sendable () async -> Bool = { false }
 
     /// - Parameter baseURL: asked before every request, because the address
-    ///   changes at runtime (clinic Wi-Fi ↔ Tailscale forwarder).
+    ///   changes at runtime (clinic Wi-Fi ↔ Tailscale forwarder). It may wait
+    ///   until there is a connection, or throw; it is told whether the request
+    ///   only reads.
     /// - Parameter onAuthExpired: called after the tokens were cleared because
     ///   the server no longer accepts them.
-    init(baseURL: @escaping @Sendable () async -> String,
+    init(baseURL: @escaping @Sendable (_ isRead: Bool) async throws -> String,
          tokens: TokenStore,
          urlSession: URLSession = APIClient.defaultURLSession(),
          onAuthExpired: @escaping @Sendable () async -> Void = {}) {
@@ -93,7 +95,7 @@ actor APIClient {
         let payload = try body.map { try JSONEncoder().encode($0) }
 
         func attempt(token: String?) async throws -> (Data, Int) {
-            var req = URLRequest(url: try await url(path, query))
+            var req = URLRequest(url: try await url(path, query, isRead: method == .get))
             req.httpMethod = method.rawValue
             req.setValue(accept, forHTTPHeaderField: "Accept")
             if let payload {
@@ -158,7 +160,7 @@ actor APIClient {
     /// offline, or a server/forwarder error, leaves the session alone.
     private func renew(with refreshToken: String) async -> RefreshOutcome {
         do {
-            var req = URLRequest(url: try await url("/auth/refresh", []))
+            var req = URLRequest(url: try await url("/auth/refresh", [], isRead: false))
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONEncoder().encode(["refresh_token": refreshToken])
@@ -222,8 +224,8 @@ actor APIClient {
         }
     }
 
-    private func url(_ path: String, _ query: [(String, String?)]) async throws -> URL {
-        var base = await baseURL()
+    private func url(_ path: String, _ query: [(String, String?)], isRead: Bool) async throws -> URL {
+        var base = try await baseURL(isRead)
         while base.hasSuffix("/") { base.removeLast() }
         let pairs = query.compactMap { key, value in
             value.map { "\(key.urlEscaped)=\($0.urlEscaped)" }

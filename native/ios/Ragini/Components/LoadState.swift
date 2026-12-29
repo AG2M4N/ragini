@@ -4,13 +4,15 @@ import SwiftUI
 /// "Try again" button. Shows nothing once there is something to display.
 ///
 ///     LoadStateView(loader) { await load() }
-struct LoadStateView: View {
+struct LoadStateView<Skeleton: View>: View {
+    private let skeleton: Skeleton
     private let error: String?
     private let hasValue: Bool
     private let retry: () async -> Void
 
-    init<Value>(_ loader: Loader<Value>, retry: @escaping () async -> Void) {
-        error = loader.error
+    init<Value>(_ loader: Loader<Value>, retry: @escaping () async -> Void, @ViewBuilder skeleton: () -> Skeleton) {
+        self.skeleton = skeleton()
+        error = loader.visibleError
         hasValue = loader.value != nil
         self.retry = retry
     }
@@ -19,16 +21,20 @@ struct LoadStateView: View {
         if let error {
             VStack(spacing: Theme.Spacing.sm) {
                 Callout(error)
-                Button("Try again") { Task { await retry() } }
+                Button("Try again") { Task { await Refresh.$askedByUser.withValue(true) { await retry() } } }
                     .buttonStyle(.ragini(.ghost, wide: false))
             }
             .frame(maxWidth: .infinity)
+            .transition(.expand)
         } else if !hasValue {
-            ProgressView()
-                .tint(Theme.Colors.accent)
-                .frame(maxWidth: .infinity)
-                .padding(Theme.Spacing.xl)
+            skeleton.transition(.opacity)
         }
+    }
+}
+
+extension LoadStateView where Skeleton == SkeletonRows {
+    init<Value>(_ loader: Loader<Value>, retry: @escaping () async -> Void) {
+        self.init(loader, retry: retry) { SkeletonRows() }
     }
 }
 

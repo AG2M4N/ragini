@@ -20,12 +20,14 @@ struct StatTile: View {
                 .foregroundStyle(tone.value)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                .rolls(value)
                 .padding(.top, 6)
             if let hint {
                 Text(hint)
                     .font(Theme.Fonts.sans(11))
                     .foregroundStyle(Theme.Colors.paperMute)
                     .padding(.top, 2)
+                    .rolls(hint)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

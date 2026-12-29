@@ -131,6 +131,18 @@ struct RecordDetail: Codable, Hashable, Sendable {
     }
 }
 
+extension RecordDetail {
+    /// As much of a record as its row in a list says.
+    init(row r: RecordSummary) {
+        self.init(id: r.id, patientId: r.patientId, patientName: r.patientName, serialNo: r.serialNo, date: r.date,
+                  age: nil, totalCharged: r.totalCharged, discount: r.discount, balance: r.balance,
+                  paidStatus: r.paidStatus, phoneNumber: r.phoneNumber, whatsappFlag: r.whatsappFlag,
+                  expectedReportTime: r.expectedReportTime, reportReady: r.reportReady,
+                  reportUploadedAt: r.reportUploadedAt, reportSent: r.reportSent, reportSentAt: r.reportSentAt,
+                  createdAt: r.createdAt, updatedAt: r.updatedAt)
+    }
+}
+
 // MARK: - Queries and request bodies
 
 enum ReportStatusFilter: String, CaseIterable, Sendable {

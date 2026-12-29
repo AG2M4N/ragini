@@ -23,8 +23,11 @@ struct Chip: View {
                 .background(on ? Theme.Colors.accent : Theme.Colors.cardAlt, in: Capsule())
                 .overlay(Capsule().strokeBorder(on ? .clear : Theme.Colors.border2, lineWidth: 1))
                 .contentShape(Capsule())
+                .scaleEffect(on ? 1 : 0.97)
+                .animation(Motion.standard, value: on)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
+        .sensoryFeedback(.selection, trigger: on) { _, now in now }
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

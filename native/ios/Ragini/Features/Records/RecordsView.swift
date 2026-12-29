@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// All bookings: search, day stepper, payment/report filters, and which serial
-/// numbers are missing on the chosen day. Refreshes itself every 5 seconds.
+/// numbers are missing on the chosen day. Refreshes itself every few seconds.
 struct RecordsView: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
@@ -13,13 +13,16 @@ struct RecordsView: View {
     @State private var report: ReportStatusFilter?
     /// nil = all dates.
     @State private var day: Date? = Date()
+    /// Whether `day` last moved to a later one.
+    @State private var forward = true
     @State private var showPicker = false
 
     @State private var records = Loader<Listing>()
     @State private var serials = Loader<DayCheck>()
 
     private static let pageSize = 100
-    private static let refreshSeconds = 5.0
+    /// Less often over Tailscale, where the whole list may come through a relay.
+    private var refreshSeconds: Double { model.connection.route == .lan ? 5 : 20 }
 
     private enum PaidFilter: String {
         case all = "", paid, due
@@ -46,7 +49,7 @@ struct RecordsView: View {
     }
 
     /// What the whole of one day says, whatever the search and filters are.
-    private struct DayCheck {
+    private struct DayCheck: Equatable {
         let date: String
         let missing: [Int]
         /// nil when the day has more records than one request returns.
@@ -55,26 +58,41 @@ struct RecordsView: View {
 
     var body: some View {
         Screen(title: "Records", crumb: crumb, onRefresh: refresh) {
-            if day != nil, let summary = dayCheck?.summary { DaySummaryStrip(summary: summary) }
-            SearchField(text: $search)
-            dateControl
+            Group {
+                if day != nil {
+                    if let check = dayCheck {
+                        if let summary = check.summary { DaySummaryStrip(summary: summary).transition(.opacity) }
+                    } else if serials.error == nil {
+                        DaySummarySkeleton().transition(.opacity)
+                    }
+                }
+            }
+            .entrance(0)
+            SearchField(text: $search).entrance(1)
+            dateControl.entrance(2)
             Hairline(color: Theme.Colors.border2)
-            filters
-            if let check = dayCheck { MissingSerials(missing: check.missing, day: serialsDayLabel) }
-            list
+            filters.entrance(3)
+            if let check = dayCheck {
+                MissingSerials(missing: check.missing, day: serialsDayLabel).transition(.expand)
+            }
+            list.entrance(4)
         }
+        .animation(Motion.standard, value: dayCheck)
+        .animation(Motion.standard, value: listing?.rows.map(\.id))
+        .animation(Motion.standard, value: query)
         .task(id: search) {
             guard search != appliedSearch else { return }
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             appliedSearch = search
         }
-        .task(id: query) {
-            if records.value?.query != query { records.reset() }
-            await repeating { await loadRecords() }
+        .polling(query, every: { refreshSeconds }) {
+            records.show("records/\(query)")
+            await loadRecords()
         }
-        .task(id: serialsDate) {
-            await repeating { await loadSerials() }
+        .polling(serialsDate, every: { refreshSeconds }) {
+            serials.show("serials/\(serialsDate)")
+            await loadSerials()
         }
         .modalSheet(isPresented: $showPicker) { picker }
     }
@@ -88,7 +106,7 @@ struct RecordsView: View {
 
     private var dateControl: some View {
         HStack(spacing: Theme.Spacing.sm) {
-            Chip("All", on: day == nil) { day = nil }
+            Chip("All", on: day == nil) { go(to: nil) }
                 .accessibilityLabel("All dates")
             HStack(spacing: 0) {
                 arrow("chevron.left", "Previous day", enabled: true) { step(-1) }
@@ -98,15 +116,22 @@ struct RecordsView: View {
                         .foregroundStyle(isToday ? Theme.Colors.accent : Theme.Colors.paper)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
+                        // A new text each day, which slides the way the user goes.
+                        .id(day)
+                        .transition(.asymmetric(
+                            insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
+                            removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle())
+                        .clipped()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityLabel("Choose a date")
                 .accessibilityValue(day.map(RecordDates.stepperLabel) ?? "All dates")
                 arrow("chevron.right", "Next day", enabled: canStepForward) { step(1) }
             }
             .frame(height: 44)
+            .sensoryFeedback(.selection, trigger: day)
             .background(Theme.Colors.card, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.Colors.border2, lineWidth: 1))
         }
@@ -120,7 +145,7 @@ struct RecordsView: View {
                 .frame(width: 48, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle(scale: 0.85))
         .disabled(!enabled)
         .accessibilityLabel(label)
     }
@@ -129,7 +154,7 @@ struct RecordsView: View {
 
     @ViewBuilder
     private var picker: some View {
-        DatePicker("Date", selection: Binding(get: { day ?? Date() }, set: { day = $0 }),
+        DatePicker("Date", selection: Binding(get: { day ?? Date() }, set: { go(to: $0) }),
                    displayedComponents: .date)
             .datePickerStyle(.graphical)
             .labelsHidden()
@@ -158,15 +183,18 @@ struct RecordsView: View {
 
     @ViewBuilder
     private var list: some View {
-        LoadStateView(records) { await loadRecords() }
+        if records.value == nil || records.visibleError != nil {
+            LoadStateView(records, retry: loadRecords) { SkeletonRows(count: 6) }
+        }
         if let listing {
             if listing.rows.isEmpty {
-                EmptyNote("No records match these filters.")
+                EmptyNote("No records match these filters.").transition(.opacity)
             } else {
                 LazyVStack(spacing: Theme.Spacing.sm) {
                     ForEach(sorted(listing.rows)) { r in
-                        Button { router.open(.recordDetail(id: r.id)) } label: { RecordRow(r: r, showsDate: day == nil) }
+                        Button { router.open(r) } label: { RecordRow(r: r, showsDate: day == nil) }
                             .buttonStyle(RecordRowStyle())
+                            .transition(.opacity.combined(with: .scale(scale: 0.98)))
                     }
                     if listing.hasMore {
                         Text("Loading more…")
@@ -174,7 +202,7 @@ struct RecordsView: View {
                             .padding(Theme.Spacing.md)
                             .task(id: listing.rows.count) {
                                 while await !loadMore(), !Task.isCancelled {
-                                    try? await Task.sleep(for: .seconds(Self.refreshSeconds))
+                                    try? await Task.sleep(for: .seconds(refreshSeconds))
                                 }
                             }
                     }
@@ -194,10 +222,17 @@ struct RecordsView: View {
     private func step(_ delta: Int) {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
-        guard let day else { self.day = today; return }
+        guard let day else { go(to: today); return }
         guard let next = calendar.date(byAdding: .day, value: delta, to: calendar.startOfDay(for: day)),
               next <= today else { return }
-        self.day = next
+        go(to: next)
+    }
+
+    private func go(to new: Date?) {
+        // "All" lies before every day.
+        forward = (new ?? .distantPast) >= (day ?? .distantPast)
+        // The direction must be drawn before the change that uses it.
+        DispatchQueue.main.async { withAnimation(Motion.standard) { day = new } }
     }
 
     // MARK: Loading
@@ -219,13 +254,6 @@ struct RecordsView: View {
         guard day != nil else { return rows }
         let keyed = rows.enumerated().map { (RecordSerials.sortValue($1.serialNo), $0, $1) }
         return keyed.sorted { a, b in a.0 != b.0 ? a.0 > b.0 : a.1 < b.1 }.map { $0.2 }
-    }
-
-    private func repeating(_ work: () async -> Void) async {
-        while !Task.isCancelled {
-            await work()
-            try? await Task.sleep(for: .seconds(Self.refreshSeconds))
-        }
     }
 
     private func refresh() async {
@@ -376,12 +404,13 @@ private struct RecordRowStyle: ButtonStyle {
         configuration.label
             .surface(configuration.isPressed ? Theme.Colors.cardAlt : Theme.Colors.card, radius: Theme.Radius.lg)
             .contentShape(Rectangle())
+            .modifier(PressEffect(pressed: configuration.isPressed, scale: 0.985))
     }
 }
 
 // MARK: - Pieces
 
-private struct DaySummary {
+private struct DaySummary: Equatable {
     let bookings: Int
     let billed: Double
     let due: Double
@@ -419,12 +448,30 @@ private struct DaySummaryStrip: View {
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                .rolls(value)
             BlockCaption(label, color: caption)
         }
         .padding(.horizontal, Theme.Spacing.md)
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
         .surface(fill, border: border, lineWidth: 1)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct DaySummarySkeleton: View {
+    var body: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            ForEach(0..<3, id: \.self) { i in
+                VStack(alignment: .leading, spacing: 9) {
+                    SkeletonBar(width: 60, height: 18, color: Theme.Colors.paper.opacity(0.12))
+                    SkeletonBar(width: 44, height: 8, color: Theme.Colors.paper.opacity(0.12))
+                }
+                .padding(.horizontal, Theme.Spacing.md)
+                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                .surface(i == 0 ? Theme.Colors.indigo : Theme.Colors.card, lineWidth: 1)
+            }
+        }
+        .loadingShimmer()
     }
 }
 
@@ -455,14 +502,18 @@ private struct SearchField: View {
                         .frame(width: 44, height: 46)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
+                .transition(.opacity.combined(with: .scale(scale: 0.6)))
                 .padding(.trailing, -14)
                 .accessibilityLabel("Clear search")
             }
         }
+        .animation(Motion.standard, value: text.isEmpty)
         .padding(.horizontal, 14)
         .frame(minHeight: 46)
-        .surface(Theme.Colors.cardAlt, radius: Theme.Radius.lg, border: Theme.Colors.border2, lineWidth: 1)
+        .surface(Theme.Colors.cardAlt, radius: Theme.Radius.lg,
+                 border: focused ? Theme.Colors.accent.opacity(0.6) : Theme.Colors.border2, lineWidth: 1)
+        .animation(Motion.standard, value: focused)
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
     }

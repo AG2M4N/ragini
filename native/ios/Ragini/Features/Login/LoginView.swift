@@ -5,10 +5,13 @@ struct LoginView: View {
     @State private var username = ""
     @State private var password = ""
     @State private var error: String?
+    /// How often the server refused the sign-in: each time the form shakes.
+    @State private var refusals = 0.0
     @State private var busy = false
     @State private var showConflict = false
     @State private var showForgot = false
     @State private var canRecover = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var usernameFocused: Bool
     @FocusState private var passwordFocused: Bool
 
@@ -16,19 +19,24 @@ struct LoginView: View {
         GeometryReader { g in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    brand.padding(.bottom, Theme.Spacing.xl)
+                    brand.padding(.bottom, Theme.Spacing.xl).entrance(0)
                     if !model.connection.isReady {
                         ConnectionStatus()
                             .padding(Theme.Spacing.xl)
                             .surface(radius: Theme.Radius.lg)
                             .padding(.bottom, Theme.Spacing.lg)
+                            .entrance(1)
+                            .transition(.expand)
                     }
-                    form
-                    footer.padding(.top, Theme.Spacing.xxl)
+                    form.modifier(Shake(count: refusals)).entrance(2)
+                    footer.padding(.top, Theme.Spacing.xxl).entrance(3)
                 }
                 .padding(Theme.Spacing.lg)
                 .frame(maxWidth: 480)
                 .frame(maxWidth: .infinity, minHeight: g.size.height)
+                .animation(Motion.standard, value: model.connection.phase)
+                .animation(Motion.standard, value: error)
+                .animation(Motion.standard, value: canRecover)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -110,7 +118,7 @@ struct LoginView: View {
                 Button("Forgot password?") { showForgot = true }
                     .font(Theme.Fonts.sans(13))
                     .foregroundStyle(Theme.Colors.accent)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .frame(maxWidth: .infinity)
                     .padding(.top, Theme.Spacing.lg)
             }
@@ -180,9 +188,17 @@ struct LoginView: View {
             showConflict = true // in use on another device: ask before kicking it
         } catch let e as APIError where e.status == 401 {
             error = "Incorrect username or password"
+            refused()
         } catch {
             self.error = "Sign in failed: \(error.localizedDescription)"
+            refused()
         }
+    }
+
+    private func refused() {
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        guard !reduceMotion else { return }
+        withAnimation(.linear(duration: 0.4)) { refusals += 1 }
     }
 }
 

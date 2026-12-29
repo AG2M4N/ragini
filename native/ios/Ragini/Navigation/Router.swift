@@ -39,6 +39,12 @@ final class Router {
     /// Pushes a screen on the current tab.
     func open(_ route: Route) { paths[tab, default: []].append(route) }
 
+    /// Opens a record from its row; the page shows what the row says at once.
+    func open(_ record: RecordSummary) {
+        Snapshots.shared.remember(record)
+        open(.recordDetail(id: record.id))
+    }
+
     /// Goes back one screen on the current tab.
     func back() { _ = paths[tab]?.popLast() }
 

@@ -55,6 +55,7 @@ struct Screen<Content: View, Accessory: View>: View {
                         .font(Theme.Fonts.sans(11)).tracking(1.2).textCase(.uppercase)
                         .foregroundStyle(Theme.Colors.paperMute)
                         .padding(.bottom, 4)
+                        .rolls(crumb)
                 }
                 if let title {
                     Text(title)
@@ -90,13 +91,20 @@ extension Screen where Accessory == EmptyView {
 
 private struct PullToRefresh: ViewModifier {
     let action: (() async -> Void)?
+    @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
         if let action {
             content.refreshable {
+                guard model.connection.isReady else {
+                    // Nothing to wait for with a spinner: the screen updates by
+                    // itself once there is a connection.
+                    if case .failed = model.connection.phase { model.connection.connect() }
+                    return
+                }
                 // Its own task: SwiftUI cancels the refresh task when the view
                 // updates, which would abort the requests half-way.
-                await Task { await action() }.value
+                await Task { await Refresh.$askedByUser.withValue(true) { await action() } }.value
             }
             .tint(Theme.Colors.accent)
         } else {
@@ -120,7 +128,7 @@ struct MenuButton: View {
             .surface(Theme.Colors.cardAlt, radius: 8, border: Theme.Colors.border2)
             .contentShape(Rectangle().inset(by: -6))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel("Owner tools")
     }
 }

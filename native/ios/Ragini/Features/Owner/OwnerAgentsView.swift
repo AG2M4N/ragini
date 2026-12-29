@@ -2,7 +2,7 @@ import SwiftUI
 
 struct OwnerAgentsView: View {
     @Environment(AppModel.self) private var model
-    @State private var agents = Loader<[AgentHealth]>()
+    @State private var agents = Loader<[AgentHealth]>("agents")
     /// Items asked to be deleted. They stay listed as "Deleting…" until the
     /// agent PC has picked the request up and stops reporting them.
     @State private var deleting: Set<StuckItem.ID> = []
@@ -17,8 +17,12 @@ struct OwnerAgentsView: View {
                 + "or files the agent couldn't read. Delete one to stop it retrying.")
                 .textStyle(.dim)
             LoadStateView(agents) { await load() }
-            ForEach(agents.value ?? []) { agent in card(agent) }
+            ForEach(Array((agents.value ?? []).enumerated()), id: \.element.id) { i, agent in
+                card(agent).entrance(i).transition(.opacity)
+            }
         }
+        .animation(Motion.standard, value: agents.value?.map(\.id))
+        .animation(Motion.standard, value: deleting)
         .polling(every: 15) { await load() }
         .alert("Delete this stuck item?", isPresented: $confirming.ownerIsPresent(), presenting: confirming) { item in
             Button("Cancel", role: .cancel) {}

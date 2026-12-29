@@ -2,18 +2,20 @@ import SwiftUI
 
 struct OwnerConfigView: View {
     @Environment(AppModel.self) private var model
-    @State private var recovery = Loader<RecoveryStatus>()
-    @State private var config = Loader<[String: JSONValue]>()
+    @State private var recovery = Loader<RecoveryStatus>("recovery")
+    @State private var config = Loader<[String: JSONValue]>("config")
     @State private var editingRecovery = false
     @State private var notice: OwnerNotice?
 
     var body: some View {
         Screen(title: "Config", crumb: "Server settings + rescue password", onRefresh: load) {
-            recoveryCard
-            LoadStateView(config) { await loadConfig() }
-            if let values = config.value { configCard(values) }
+            recoveryCard.entrance(0)
+            LoadStateView(config, retry: loadConfig) { SkeletonCard(lines: 8).loadingShimmer() }
+            if let values = config.value { configCard(values).entrance(1).transition(.opacity) }
         }
-        .task { await load() }
+        .animation(Motion.standard, value: editingRecovery)
+        .animation(Motion.standard, value: recovery.value?.configured)
+        .loads { await load() }
         .ownerNoticeAlert($notice)
     }
 

@@ -7,40 +7,99 @@ struct RecordDetailView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
-    @State private var detail = Loader<RecordDetail>()
-    @State private var history = Loader<[RecordDetail]>()
+    @State private var detail: Loader<RecordDetail>
+    @State private var history: Loader<[RecordDetail]>
     @State private var pdf = RecordPDFViewer()
+    /// The row this page was opened from, shown until the record arrives.
+    private let row: RecordSummary?
+
+    init(id: Int) {
+        self.id = id
+        row = Snapshots.shared.summary(id)
+        _detail = State(initialValue: Loader("record/\(id)"))
+        _history = State(initialValue: Loader("history/\(id)"))
+    }
 
     var body: some View {
         Screen(onRefresh: reload) {
-            if let error = detail.error {
-                Callout("Could not load record: \(error)")
-                Button("Try again") { Task { await reload() } }.buttonStyle(.ragini(.ghost))
+            if let error = problem {
+                VStack(spacing: Theme.Spacing.md) {
+                    Callout("Could not load record: \(error)")
+                    Button("Try again") { Task { await Refresh.$askedByUser.withValue(true) { await reload() } } }
+                        .buttonStyle(.ragini(.ghost))
+                }
+                .transition(.expand)
+            }
+            // One view for the row and the record, so that the page does not
+            // blink when the rest arrives.
+            if let d = detail.value ?? row.map(RecordDetail.init(row:)) {
+                PatientHero(d: d, partial: detail.value == nil).padding(.top, Theme.Spacing.sm).entrance(0)
             }
             if let d = detail.value {
-                PatientHero(d: d).padding(.top, Theme.Spacing.sm)
-                FinancialCard(d: d)
-                TestsCard(tests: d.tests ?? [])
-                ContactCard(id: id, d: d, reload: reload)
-                ReportCard(id: id, d: d, pdf: pdf) {
-                    await reload()
-                    return detail.value
+                Group {
+                    FinancialCard(d: d).entrance(1)
+                    TestsCard(tests: d.tests ?? []).entrance(2)
+                    // An old copy must not be edited: that could undo what
+                    // someone else has changed since.
+                    ContactCard(id: id, d: d, canEdit: detail.isFresh, reload: reload).entrance(3)
+                    ReportCard(id: id, d: d, pdf: pdf) {
+                        await reload()
+                        return detail.value
+                    }
+                    .entrance(4)
+                    BillCard(id: id, pdf: pdf).entrance(5)
+                    HistoryCard(history: history).entrance(6)
+                    ManageCard(id: id, d: d, reload: reload) { router.back() }
+                        .disabled(!detail.isFresh)
+                        .entrance(7)
                 }
-                BillCard(id: id, pdf: pdf)
-                HistoryCard(history: history)
-                ManageCard(id: id, d: d, reload: reload) { router.back() }
             } else if detail.error == nil {
-                LoadStateView(detail) { await reload() }
+                RecordSkeleton(withHero: row == nil).transition(.opacity)
             }
         }
-        .task { await reload() }
+        .animation(Motion.gentle, value: detail.value)
+        .animation(Motion.standard, value: problem)
+        .loads { await reload() }
         .recordPDFPreview(pdf)
     }
+
+    /// A copy from earlier must not pass for the record when that can no longer
+    /// be loaded, for instance because it was deleted.
+    private var problem: String? { detail.visibleError ?? (detail.isFresh ? nil : detail.error) }
 
     private func reload() async {
         async let a: Void = detail.load { try await model.api.records.detail(id) }
         async let b: Void = history.load { try await model.api.records.history(id) }
         _ = await (a, b)
+    }
+}
+
+/// The cards below the hero that are still on their way.
+private struct RecordSkeleton: View {
+    let withHero: Bool
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            if withHero {
+                let grey = Theme.Colors.paper.opacity(0.14)
+                ColorBlock(color: Theme.Colors.indigo, spacing: 16) {
+                    SkeletonBar(width: 70, height: 22, radius: 11, color: grey)
+                    SkeletonBar(width: 210, height: 26, color: grey)
+                    HStack(spacing: Theme.Spacing.sm) {
+                        ForEach(0..<3, id: \.self) { _ in
+                            SkeletonBar(height: 50, radius: Theme.Radius.md, color: grey)
+                        }
+                    }
+                    SkeletonBar(width: 130, height: 22, radius: 11, color: grey)
+                }
+                .padding(.top, Theme.Spacing.sm)
+            }
+            SkeletonCard(lines: 4)
+            SkeletonCard(lines: 2)
+            SkeletonCard(lines: 3)
+            SkeletonCard(lines: 3)
+        }
+        .loadingShimmer()
     }
 }
 
@@ -77,6 +136,8 @@ extension FactRow where Value == KVText {
 
 private struct PatientHero: View {
     let d: RecordDetail
+    /// Only what a row of the list says is known so far.
+    let partial: Bool
 
     var body: some View {
         let balance = d.balance ?? 0
@@ -133,10 +194,18 @@ private struct PatientHero: View {
     private func tile(_ label: String, _ value: String?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             BlockCaption(label, size: 9, color: Theme.Colors.paper.opacity(0.6))
-            Text(value.nonEmpty ?? "—")
-                .font(Theme.Fonts.sans(Self.tileSize(value), .medium))
-                .foregroundStyle(Theme.Colors.paper)
-                .fixedSize(horizontal: false, vertical: true)
+            if partial {
+                SkeletonBar(width: 44, height: 13, color: Theme.Colors.paper.opacity(0.16))
+                    .padding(.vertical, 2)
+                    .loadingShimmer()
+                    .transition(.opacity)
+            } else {
+                Text(value.nonEmpty ?? "—")
+                    .font(Theme.Fonts.sans(Self.tileSize(value), .medium))
+                    .foregroundStyle(Theme.Colors.paper)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -185,6 +254,7 @@ private struct FinancialCard: View {
                     .foregroundStyle(balance > 0 ? Theme.Colors.bad : Theme.Colors.good)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .rolls(balance)
             }
             .accessibilityElement(children: .combine)
         }
@@ -198,10 +268,14 @@ private struct ProgressBar: View {
         let part = min(max(fraction, 0), 1)
         Capsule().fill(Theme.Colors.ink3)
             .overlay(alignment: .leading) {
-                GeometryReader { g in
-                    // Never narrower than it is tall, so its ends stay round.
-                    if part > 0 {
-                        Capsule().fill(Theme.Colors.mint).frame(width: max(g.size.height, g.size.width * part))
+                Grow { grow in
+                    GeometryReader { g in
+                        // Never narrower than it is tall, so its ends stay round.
+                        if part > 0 {
+                            Capsule().fill(Theme.Colors.mint)
+                                .frame(width: max(g.size.height, g.size.width * part * grow))
+                                .animation(Motion.chart, value: part)
+                        }
                     }
                 }
             }
@@ -275,6 +349,7 @@ private struct TestsCard: View {
 private struct ContactCard: View {
     let id: Int
     let d: RecordDetail
+    let canEdit: Bool
     let reload: () async -> Void
 
     @Environment(AppModel.self) private var model
@@ -293,17 +368,20 @@ private struct ContactCard: View {
                     Button("Edit", action: edit)
                         .font(Theme.Fonts.sans(13, .semibold))
                         .foregroundStyle(Theme.Colors.accent)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .padding(10)
                         .contentShape(Rectangle())
                         .padding(-10)
+                        .opacity(canEdit ? 1 : 0.4)
+                        .disabled(!canEdit)
+                        .transition(.opacity)
                         .accessibilityLabel("Edit contact")
                 }
             }
             .padding(.bottom, Theme.Spacing.md)
 
             if editing {
-                form
+                form.transition(.expand)
             } else {
                 VStack(spacing: Theme.Spacing.md) {
                     row("phone", "Phone") { value(d.phoneNumber) }
@@ -317,8 +395,11 @@ private struct ContactCard: View {
                     }
                     row("clock", "Report time") { value(d.expectedReportTime) }
                 }
+                .transition(.opacity)
             }
         }
+        .animation(Motion.standard, value: editing)
+        .animation(Motion.standard, value: save.error)
     }
 
     private func row(_ symbol: String, _ label: String, @ViewBuilder value: () -> some View) -> some View {
@@ -425,6 +506,8 @@ private struct BillCard: View {
 
             ActionNote(success: printed, error: print.error ?? pdf.error(for: .bill))
         }
+        .animation(Motion.standard, value: printed)
+        .animation(Motion.standard, value: print.error ?? pdf.error(for: .bill))
     }
 
     private func clearNotes() {
@@ -450,11 +533,30 @@ private struct ActionNote: View {
 
     var body: some View {
         if let text = error ?? success {
-            Text(text)
-                .font(Theme.Fonts.sans(12))
-                .foregroundStyle(error == nil ? Theme.Colors.good : Theme.Colors.bad)
-                .padding(.top, Theme.Spacing.xs)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if error == nil { SuccessTick() }
+                Text(text).font(Theme.Fonts.sans(12))
+            }
+            .foregroundStyle(error == nil ? Theme.Colors.good : Theme.Colors.bad)
+            .padding(.top, Theme.Spacing.xs)
+            .transition(.expand)
         }
+    }
+}
+
+/// A tick that springs into place when something has worked.
+private struct SuccessTick: View {
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 13, weight: .semibold))
+            .scaleEffect(shown || reduceMotion ? 1 : 0.2)
+            .onAppear {
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.55).delay(0.08)) { shown = true }
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -470,7 +572,7 @@ private struct ReportCard: View {
     @Environment(AppModel.self) private var model
     /// The printer used last on this phone.
     @AppStorage("ragini.reportPrinter") private var savedPrinter = ""
-    @State private var printers = Loader<[String]>()
+    @State private var printers = Loader<[String]>("printers")
     @State private var choosingPrinter = false
     @State private var print = ServerAction()
     @State private var printed: String?
@@ -514,7 +616,12 @@ private struct ReportCard: View {
                     .textStyle(.dim)
             }
         }
-        .task { await loadPrinters() }
+        .animation(Motion.standard, value: d.reportReady)
+        .animation(Motion.standard, value: d.reportSent)
+        .animation(Motion.standard, value: printers.value)
+        .animation(Motion.standard, value: printed)
+        .animation(Motion.standard, value: [print.error, send.error, pdf.error(for: .report)])
+        .loads { await loadPrinters() }
         .modalSheet(isPresented: $confirmingDues, title: "Patient has outstanding dues") { duesSheet }
     }
 
@@ -630,31 +737,39 @@ private struct ReportTracker: View {
 
     var body: some View {
         let ready = d.reportReady || d.reportSent
-        HStack(alignment: .top, spacing: 0) {
-            step("Booked", d.createdAt, done: true, lineBefore: nil, lineAfter: ready)
-            step("Report ready", d.reportUploadedAt, done: ready, lineBefore: ready, lineAfter: d.reportSent)
-            step("Sent", d.reportSentAt, done: d.reportSent, lineBefore: d.reportSent, lineAfter: nil)
+        Grow { grow in
+            HStack(alignment: .top, spacing: 0) {
+                step(0, "Booked", d.createdAt, done: true, lineBefore: nil, lineAfter: ready, grow)
+                step(1, "Report ready", d.reportUploadedAt, done: ready, lineBefore: ready, lineAfter: d.reportSent, grow)
+                step(2, "Sent", d.reportSentAt, done: d.reportSent, lineBefore: d.reportSent, lineAfter: nil, grow)
+            }
         }
     }
 
     /// The lines run from the edges of the step to its circle, so those of
-    /// neighbouring steps meet; nil leaves the outer ends empty.
-    private func step(_ title: String, _ at: String?, done: Bool, lineBefore: Bool?, lineAfter: Bool?) -> some View {
-        VStack(spacing: 3) {
+    /// neighbouring steps meet; nil leaves the outer ends empty. Everything
+    /// that is done fills in from left to right, one part after the other.
+    private func step(_ index: Int, _ title: String, _ at: String?, done: Bool, lineBefore: Bool?, lineAfter: Bool?,
+                      _ grow: Double) -> some View {
+        func turn(_ part: Int) -> Animation {
+            Motion.standard.delay(Double(index * 3 + part) * 0.09)
+        }
+        return VStack(spacing: 3) {
             HStack(spacing: 0) {
-                line(lineBefore)
+                line(lineBefore, grow).animation(turn(0), value: grow)
                 Circle()
                     .fill(done ? Theme.Colors.mint : .clear)
                     .overlay {
                         if done {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.Colors.onAccent)
-                        } else {
-                            Circle().strokeBorder(Theme.Colors.border2, lineWidth: 2)
                         }
                     }
+                    .scaleEffect(done ? max(0.01, grow) : 1)
+                    .background { Circle().strokeBorder(Theme.Colors.border2, lineWidth: 2) }
                     .frame(width: 22, height: 22)
-                line(lineAfter)
+                    .animation(turn(1), value: grow)
+                line(lineAfter, grow).animation(turn(2), value: grow)
             }
             .padding(.bottom, 4)
             Text(title)
@@ -668,9 +783,12 @@ private struct ReportTracker: View {
         .accessibilityValue(done ? "Done" : "Not yet")
     }
 
-    private func line(_ done: Bool?) -> some View {
+    private func line(_ done: Bool?, _ grow: Double) -> some View {
         Rectangle()
-            .fill(done.map { $0 ? Theme.Colors.mint : Theme.Colors.border2 } ?? .clear)
+            .fill(done == nil ? .clear : Theme.Colors.border2)
+            .overlay {
+                if done == true { Rectangle().fill(Theme.Colors.mint).scaleEffect(x: max(0.001, grow), anchor: .leading) }
+            }
             .frame(height: 2)
     }
 }
@@ -695,9 +813,15 @@ private struct HistoryCard: View {
             } else if let error = history.error {
                 Text("Could not load history: \(error)").textStyle(.dim)
             } else {
-                Text("Loading history…").textStyle(.dim)
+                VStack(alignment: .leading, spacing: 12) {
+                    SkeletonBar(width: 110, height: 9)
+                    SkeletonBar(width: 200)
+                }
+                .loadingShimmer()
+                .transition(.opacity)
             }
         }
+        .animation(Motion.gentle, value: history.value)
     }
 
     private func row(_ v: RecordDetail, isLast: Bool) -> some View {
@@ -825,8 +949,8 @@ private struct EditRecordForm: View {
                 Field("Serial no") { TextInput(text: $serial) }
             }
             Text("Tests & charges").textStyle(.label)
-            ForEach($tests) { $test in testRow($test) }
-            Button("+ Add test") { tests.append(TestRow()) }.buttonStyle(.ragini(.ghost))
+            ForEach($tests) { $test in testRow($test).transition(.expand) }
+            Button("+ Add test") { withAnimation(Motion.standard) { tests.append(TestRow()) } }.buttonStyle(.ragini(.ghost))
             pair {
                 Field("Discount") { TextInput(text: $discount).keyboardType(.decimalPad) }
                 Field("Received") { TextInput(text: $received).keyboardType(.decimalPad) }
@@ -859,7 +983,8 @@ private struct EditRecordForm: View {
                     .frame(width: 84)
                     .accessibilityLabel("Charge")
                 Button {
-                    tests.removeAll { $0.id == test.wrappedValue.id }
+                    let id = test.wrappedValue.id
+                    withAnimation(Motion.standard) { tests.removeAll { $0.id == id } }
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 13, weight: .semibold))
@@ -867,7 +992,7 @@ private struct EditRecordForm: View {
                         .frame(width: 36, height: 40)
                         .background(Theme.Colors.badSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityLabel("Remove test")
             }
             TextInput(text: test.subItems, placeholder: "sub-items (comma separated, optional)")

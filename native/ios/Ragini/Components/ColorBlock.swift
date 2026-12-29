@@ -53,6 +53,8 @@ struct BlockPill: View {
             .padding(.vertical, 5)
             .background(fill, in: Capsule())
             .fixedSize()
+            .contentTransition(.opacity)
+            .animation(Motion.standard, value: text)
     }
 }
 

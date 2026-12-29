@@ -2,7 +2,7 @@ import SwiftUI
 
 struct OwnerBackupsView: View {
     @Environment(AppModel.self) private var model
-    @State private var snapshots = Loader<[BackupSnapshot]>()
+    @State private var snapshots = Loader<[BackupSnapshot]>("backups")
     @State private var backup = ServerAction()
     @State private var restore = ServerAction()
     @State private var confirming: BackupSnapshot?
@@ -24,9 +24,12 @@ struct OwnerBackupsView: View {
             if snapshots.value?.isEmpty == true {
                 EmptyNote("No backups yet. Tap \"Backup now\" to create the first one.")
             }
-            ForEach(snapshots.value ?? []) { snapshot in card(snapshot) }
+            ForEach(Array((snapshots.value ?? []).enumerated()), id: \.element.id) { i, snapshot in
+                card(snapshot).entrance(i).transition(.opacity)
+            }
         }
-        .task { await load() }
+        .animation(Motion.standard, value: snapshots.value?.map(\.id))
+        .loads { await load() }
         .alert("Restore from this snapshot?", isPresented: $confirming.ownerIsPresent(),
                presenting: confirming) { snapshot in
             Button("Cancel", role: .cancel) {}

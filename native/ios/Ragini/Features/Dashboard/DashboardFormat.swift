@@ -84,6 +84,7 @@ struct LegendRow: View {
             Text(value)
                 .font(Theme.Fonts.sans(13).monospacedDigit())
                 .foregroundStyle(Theme.Colors.paper)
+                .rolls(value)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)

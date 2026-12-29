@@ -4,7 +4,7 @@ struct AccountView: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
     /// The sign-in reply has no last-login time, so the user is read again.
-    @State private var me = Loader<User>()
+    @State private var me = Loader<User>("me")
     @State private var backup = ServerAction()
     @State private var notice: OwnerNotice?
     @State private var showPassword = false
@@ -13,15 +13,15 @@ struct AccountView: View {
 
     var body: some View {
         Screen(title: "Account") {
-            profile
-            ConnectionCard()
-            if model.isOwner { ownerTools }
-            securityCard
+            profile.entrance(0)
+            ConnectionCard().entrance(1)
+            if model.isOwner { ownerTools.entrance(2) }
+            securityCard.entrance(3)
             Text("Ragini Diagnostic · v\(Self.version)")
                 .textStyle(.mute)
                 .frame(maxWidth: .infinity)
         }
-        .task { await me.load { try await model.api.auth.me() } }
+        .loads { await me.load { try await model.api.auth.me() } }
         .modalSheet(isPresented: $showPassword, title: passwordChanged ? "Password changed" : "Change password") {
             ChangePasswordForm(changed: $passwordChanged) { showPassword = false }
         }
@@ -68,8 +68,10 @@ struct AccountView: View {
                         Text("Last login: \(last)")
                             .font(Theme.Fonts.sans(12)).foregroundStyle(white.opacity(0.9))
                             .padding(.top, Theme.Spacing.md)
+                            .transition(.opacity)
                     }
                 }
+                .animation(Motion.standard, value: me.value?.lastLoginAt)
             }
         }
     }
@@ -129,7 +131,8 @@ struct AccountView: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(tool.iconColor)
                     .opacity(busy ? 0 : 1)
-                    .overlay { if busy { ProgressView().tint(tool.iconColor) } }
+                    .overlay { if busy { ProgressView().tint(tool.iconColor).transition(.opacity) } }
+                    .animation(Motion.standard, value: busy)
                     .frame(width: 36, height: 36)
                     .background(tool.color, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
                     .accessibilityHidden(true)
@@ -153,6 +156,7 @@ struct AccountView: View {
                 .surface(configuration.isPressed ? Theme.Colors.cardAlt : Theme.Colors.card, radius: Theme.Radius.lg,
                          border: configuration.isPressed ? Theme.Colors.border2 : Theme.Colors.border)
                 .contentShape(Rectangle())
+                .modifier(PressEffect(pressed: configuration.isPressed))
         }
     }
 

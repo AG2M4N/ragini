@@ -1,20 +1,5 @@
 import SwiftUI
 
-/// Full screen shown to a signed-in user while the server is out of reach.
-struct ConnectionView: View {
-    var body: some View {
-        GeometryReader { g in
-            ScrollView {
-                ConnectionStatus()
-                    .padding(Theme.Spacing.xl)
-                    .frame(maxWidth: .infinity, minHeight: g.size.height, alignment: .leading)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-        }
-        .background(Theme.Colors.bg.ignoresSafeArea())
-    }
-}
-
 /// What is happening with the connection, and what the user can do about it:
 /// sign in to Tailscale, try again, change the mode, see the log.
 struct ConnectionStatus: View {
@@ -70,10 +55,11 @@ struct ConnectionStatus: View {
                     Button { Task { await toggleDetails() } } label: {
                         hint(details == nil ? "Show details" : "Hide details")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 }
             }
             .padding(.top, Theme.Spacing.xl)
+            .contentTransition(.opacity)
 
             if let details {
                 Text(details)
@@ -81,14 +67,15 @@ struct ConnectionStatus: View {
                     .foregroundStyle(Theme.Colors.paperDim)
                     .textSelection(.enabled)
                     .padding(.top, Theme.Spacing.sm)
+                    .transition(.expand)
             }
         }
     }
 
     private func toggleDetails() async {
-        if details != nil { details = nil; return }
+        if details != nil { withAnimation(Motion.standard) { details = nil }; return }
         let lines = await TailnetNode.logs().split(separator: "\n").suffix(40)
-        details = lines.isEmpty ? "No log lines yet." : lines.joined(separator: "\n")
+        withAnimation(Motion.standard) { details = lines.isEmpty ? "No log lines yet." : lines.joined(separator: "\n") }
     }
 
     private func title(_ s: String) -> some View {

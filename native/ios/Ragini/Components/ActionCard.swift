@@ -16,6 +16,7 @@ struct ActionCard: View {
                     .font(Theme.Fonts.serif(30).monospacedDigit())
                     .tracking(-0.6)
                     .foregroundStyle(alert ? Theme.Colors.accent : Theme.Colors.paper)
+                    .rolls(count)
                     .frame(minWidth: 48, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -45,6 +46,7 @@ struct ActionCard: View {
                 .surface(configuration.isPressed ? Theme.Colors.cardAlt : Theme.Colors.card,
                          border: configuration.isPressed ? Theme.Colors.border2 : Theme.Colors.border)
                 .contentShape(Rectangle())
+                .modifier(PressEffect(pressed: configuration.isPressed, scale: 0.985))
         }
     }
 }

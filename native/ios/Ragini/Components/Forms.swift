@@ -62,14 +62,17 @@ struct RaginiButtonStyle: ButtonStyle {
             .font(Theme.Fonts.sans(kind == .primary ? 15 : 14, kind == .primary || kind == .danger ? .semibold : .regular))
             .foregroundStyle(foreground)
             .opacity(busy ? 0 : 1)
-            .overlay { if busy { ProgressView().tint(foreground) } }
+            .overlay { if busy { ProgressView().tint(foreground).transition(.opacity) } }
+            .animation(Motion.standard, value: busy)
             .padding(.vertical, 12)
             .padding(.horizontal, Theme.Spacing.lg)
             .frame(maxWidth: wide ? .infinity : nil)
             .surface(background, radius: Theme.Radius.sm,
                      border: kind == .ghost ? Theme.Colors.border2 : .clear)
             .contentShape(Rectangle())
-            .opacity(isEnabled || busy ? (configuration.isPressed ? 0.75 : 1) : 0.4)
+            .opacity(isEnabled || busy ? 1 : 0.4)
+            .animation(Motion.standard, value: isEnabled)
+            .modifier(PressEffect(pressed: configuration.isPressed))
     }
 
     private var foreground: Color {
@@ -115,5 +118,6 @@ struct Callout: View {
             .padding(Theme.Spacing.md)
             .surface(tone.background, radius: Theme.Radius.sm,
                      border: tone.foreground.opacity(0.25), lineWidth: 1)
+            .transition(.expand)
     }
 }

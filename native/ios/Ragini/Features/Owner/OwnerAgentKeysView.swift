@@ -3,7 +3,7 @@ import UIKit
 
 struct OwnerAgentKeysView: View {
     @Environment(AppModel.self) private var model
-    @State private var keys = Loader<[AgentKey]>()
+    @State private var keys = Loader<[AgentKey]>("agent-keys")
     @State private var showNew = false
     /// The key just generated. One sheet shows the form and then this, so the
     /// only sight of the key cannot be lost between two sheets.
@@ -20,8 +20,11 @@ struct OwnerAgentKeysView: View {
             Text("Plaintext keys are shown only at creation time. Copy into each agent's \(configFile) immediately.")
                 .textStyle(.dim)
             LoadStateView(keys) { await load() }
-            ForEach(keys.value ?? []) { key in card(key) }
+            ForEach(Array((keys.value ?? []).enumerated()), id: \.element.id) { i, key in
+                card(key).entrance(i).transition(.opacity)
+            }
         }
+        .animation(Motion.standard, value: keys.value?.map(\.id))
         .polling(every: 30) { await load() }
         .modalSheet(isPresented: $showNew,
                     title: created == nil ? "New agent key" : "Key generated — save it now") {

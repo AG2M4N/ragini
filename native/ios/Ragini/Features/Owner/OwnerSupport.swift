@@ -21,7 +21,9 @@ struct OwnerCompactButtonStyle: ButtonStyle {
             .padding(.vertical, 7)
             .surface(background, radius: Theme.Radius.sm, border: kind == .ghost ? Theme.Colors.border2 : .clear)
             .contentShape(Rectangle().inset(by: -6))
-            .opacity(isEnabled || busy ? (configuration.isPressed ? 0.75 : 1) : 0.4)
+            .opacity(isEnabled || busy ? 1 : 0.4)
+            .animation(Motion.standard, value: busy)
+            .modifier(PressEffect(pressed: configuration.isPressed))
             .fixedSize()
     }
 

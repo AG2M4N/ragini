@@ -2,7 +2,7 @@ import SwiftUI
 
 struct OwnerAuditView: View {
     @Environment(AppModel.self) private var model
-    @State private var entries = Loader<[AuditEntry]>()
+    @State private var entries = Loader<[AuditEntry]>("audit/0")
     @State private var page = 0
 
     private static let pageSize = 50
@@ -15,13 +15,14 @@ struct OwnerAuditView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(list) { entry in
                         if entry.id != list.first?.id { Hairline(color: Theme.Colors.border2) }
-                        row(entry)
+                        row(entry).transition(.opacity)
                     }
                 }
             }
             footer
         }
-        .task(id: page) { await load() }
+        .animation(Motion.standard, value: entries.value?.map(\.id))
+        .loads { await load() }
     }
 
     private func row(_ entry: AuditEntry) -> some View {
@@ -68,15 +69,16 @@ struct OwnerAuditView: View {
             }
             .font(Theme.Fonts.sans(13))
             .foregroundStyle(Theme.Colors.accent2)
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .padding(.vertical, Theme.Spacing.lg)
         }
     }
 
     /// Emptying the list first also puts the new page at its top.
     private func show(page new: Int) {
-        entries.reset()
+        entries.show("audit/\(new)")
         page = new
+        Task { await load() }
     }
 
     private func load() async {

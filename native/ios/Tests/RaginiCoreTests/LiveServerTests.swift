@@ -191,7 +191,7 @@ final class UnreachableServerTests: XCTestCase {
         let state = AuthState(accessToken: "a", refreshToken: "r", user: User(id: 1, username: "x", role: .owner))
         let tokens = InMemoryTokenStore(state)
         // Port 1 on loopback: nothing listens there.
-        let s = Session(tokens: tokens, client: APIClient(baseURL: { "http://127.0.0.1:1" }, tokens: tokens))
+        let s = Session(tokens: tokens, client: APIClient(baseURL: { _ in "http://127.0.0.1:1" }, tokens: tokens))
         let e = await assertAPIError(0) { _ = try await s.api.stats.get() }
         XCTAssertTrue(e?.isUnreachable ?? false)
         XCTAssertEqual(tokens.state, state)

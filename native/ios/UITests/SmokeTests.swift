@@ -83,6 +83,33 @@ final class SmokeTests: XCTestCase {
         shot("account")
         app.swipeUp()
         shot("account-lower")
+
+        try startsWithoutAConnection()
+    }
+
+    /// Opened again with no way to the server, the app must show the figures it
+    /// had, say how old they are, and show nothing about patients; and it must
+    /// catch up by itself once it is connected.
+    private func startsWithoutAConnection() throws {
+        app.terminate()
+        // Launch arguments override the setting: this Simulator is not signed
+        // in to Tailscale, so that way there is no connection.
+        app.launchArguments = ["-connectionMode", "tailscale"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Numbers from'")).firstMatch
+            .waitForExistence(timeout: 10), "The saved figures are not shown without a connection")
+        shot("offline-start")
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'PATIENT'")).firstMatch.exists,
+                       "Patient details were kept on the phone")
+        sleep(4)
+        shot("offline-settled")
+
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Server online"].waitForExistence(timeout: 40),
+                      "The app did not catch up after the connection was back")
+        shot("back-online")
     }
 
     private func tab(_ name: String) -> XCUIElement {

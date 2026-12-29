@@ -27,9 +27,9 @@ struct ReportsView: View {
 
     @Environment(AppModel.self) private var model
     @State private var queue = Queue.pending
-    @State private var pending = Loader<[PendingReport]>()
-    @State private var mismatch = Loader<[PendingReport]>()
-    @State private var stuck = Loader<[PendingReport]>()
+    @State private var pending = Loader<[PendingReport]>("reports/pending")
+    @State private var mismatch = Loader<[PendingReport]>("reports/mismatch")
+    @State private var stuck = Loader<[PendingReport]>("reports/stuck")
     @State private var retryAll = ServerAction()
     /// Reports with a request under way.
     @State private var retrying: Set<Int> = []
@@ -37,6 +37,7 @@ struct ReportsView: View {
     @State private var assignTarget: PendingReport?
     @State private var discardTarget: PendingReport?
     @State private var failure: Failure?
+    @Namespace private var underline
 
     private struct Failure {
         let title: String
@@ -45,11 +46,13 @@ struct ReportsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            tabs
+            header.entrance(0)
+            tabs.entrance(1)
             // Only the list scrolls; the header and tabs stay.
             Screen(onRefresh: { await load(queue) }) { list }
                 .id(queue)
+                .transition(.opacity)
+                .entrance(2)
         }
         .background(Theme.Colors.bg.ignoresSafeArea())
         .polling(every: 30) { await loadAll() }
@@ -110,33 +113,42 @@ struct ReportsView: View {
     private func tab(_ q: Queue) -> some View {
         let active = q == queue
         let count = loader(q).value?.count ?? 0
-        return Button { queue = q } label: {
+        return Button { withAnimation(Motion.standard) { queue = q } } label: {
             HStack(spacing: 6) {
                 Text(q.label)
                     .font(Theme.Fonts.sans(13, .medium))
                     .foregroundStyle(active ? Theme.Colors.paper : Theme.Colors.paperDim)
                     .lineLimit(1)
-                if count > 0 { Badge(String(count), tone: active ? q.countTone : .neutral) }
+                if count > 0 {
+                    Badge(String(count), tone: active ? q.countTone : .neutral)
+                        .rolls(count)
+                        .transition(.scale.combined(with: .opacity))
+                }
             }
+            .animation(Motion.standard, value: count)
             .padding(.horizontal, Theme.Spacing.md)
             .frame(minHeight: 40)
             .overlay(alignment: .bottom) {
-                (active ? Theme.Colors.accent : .clear).frame(height: 2)
+                // One line that slides to the chosen tab.
+                if active {
+                    Theme.Colors.accent.frame(height: 2).matchedGeometryEffect(id: "line", in: underline)
+                }
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
+        .sensoryFeedback(.selection, trigger: active) { _, now in now }
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     @ViewBuilder
     private var list: some View {
         let current = loader(queue)
-        LoadStateView(current) { await load(queue) }
+        LoadStateView(current, retry: { await load(queue) }) { ReportSkeleton() }
         if let reports = current.value {
             if reports.isEmpty {
                 // After a failed reload "nothing is waiting" may not be true.
-                if current.error == nil { EmptyNote(queue.emptyText) }
+                if current.error == nil { EmptyNote(queue.emptyText).transition(.opacity) }
             } else {
                 LazyVStack(spacing: Theme.Spacing.sm) {
                     ForEach(reports) { report in
@@ -146,8 +158,10 @@ struct ReportsView: View {
                                   onRetry: { Task { await retry(report) } },
                                   onAssign: { assignTarget = report },
                                   onDiscard: { discardTarget = report })
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     }
                 }
+                .animation(Motion.standard, value: reports.map(\.id))
                 .padding(.top, Theme.Spacing.sm)
             }
         }
@@ -218,6 +232,30 @@ struct ReportsView: View {
     }
 }
 
+private struct ReportSkeleton: View {
+    var body: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            ForEach(0..<3, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 10) {
+                    SkeletonBar(width: 170, height: 14)
+                    SkeletonBar(width: 210, height: 9)
+                    HStack(spacing: Theme.Spacing.sm) {
+                        ForEach(0..<3, id: \.self) { _ in
+                            SkeletonBar(width: 76, height: 34, radius: Theme.Radius.sm)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Theme.Spacing.md)
+                .surface()
+            }
+        }
+        .padding(.top, Theme.Spacing.sm)
+        .loadingShimmer()
+    }
+}
+
 private struct ReportRow: View {
     let report: PendingReport
     let retrying: Bool
@@ -251,6 +289,8 @@ private struct ReportRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Spacing.md)
         .surface()
+        .opacity(discarding ? 0.5 : 1)
+        .animation(Motion.standard, value: discarding)
     }
 
     private var timeline: String {
@@ -277,7 +317,9 @@ struct ReportButtonStyle: ButtonStyle {
             .frame(minHeight: 34)
             .background(background, in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
             .contentShape(Rectangle().inset(by: -4))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.5)
+            .opacity(isEnabled ? 1 : 0.5)
+            .animation(Motion.standard, value: isEnabled)
+            .modifier(PressEffect(pressed: configuration.isPressed))
     }
 
     private var foreground: Color {

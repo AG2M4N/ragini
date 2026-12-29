@@ -42,6 +42,8 @@ struct AssignReportSheet: View {
             }
             .padding(Theme.Spacing.lg)
         }
+        .animation(Motion.standard, value: results.value?.map(\.id))
+        .animation(Motion.standard, value: assign.error)
         .task(id: search) { await runSearch() }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -62,7 +64,7 @@ struct AssignReportSheet: View {
         if results.error != nil {
             LoadStateView(results) { await fetch() }
         } else if let records = results.value, !records.isEmpty {
-            ForEach(records) { row($0) }
+            ForEach(records) { row($0).transition(.opacity) }
         } else {
             Text(results.value == nil && !search.isEmpty ? "Searching…" : "No matches.")
                 .textStyle(.dim)

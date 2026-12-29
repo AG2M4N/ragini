@@ -28,17 +28,13 @@ struct RootView: View {
             Theme.Colors.bg.ignoresSafeArea()
             switch model.stage {
             case .loading:
-                ProgressView().tint(Theme.Colors.accent)
-            case .connecting:
-                ConnectionView()
+                EmptyView() // a moment, on the launch screen's black
             case .login:
-                LoginView()
+                LoginView().transition(.opacity.combined(with: .scale(scale: 0.98)))
             case .main:
-                MainView()
-                // Covers rather than replaces the screens, so the user returns
-                // to where they were when the connection comes back.
-                if !model.connection.isReady { ConnectionView() }
+                MainView().transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
         }
+        .animation(Motion.gentle, value: model.stage)
     }
 }

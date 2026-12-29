@@ -6,10 +6,21 @@ struct MainView: View {
     @State private var router = Router()
 
     var body: some View {
+        VStack(spacing: 0) {
+            ConnectionBar()
+            tabs
+        }
+        .background(Theme.Colors.bg.ignoresSafeArea())
+        .environment(router)
+        .onAppear(perform: Self.styleBars)
+    }
+
+    private var tabs: some View {
         TabView(selection: $router.tab) {
             ForEach(AppTab.allCases, id: \.self) { tab in
                 NavigationStack(path: router.path(for: tab)) {
                     root(of: tab)
+                        .modifier(TabFade(active: router.tab == tab))
                         .toolbar(.hidden, for: .navigationBar)
                         .navigationDestination(for: Route.self) { RouteView(route: $0) }
                 }
@@ -20,8 +31,7 @@ struct MainView: View {
                 .tag(tab)
             }
         }
-        .environment(router)
-        .onAppear(perform: Self.styleBars)
+        .sensoryFeedback(.selection, trigger: router.tab)
     }
 
     @ViewBuilder
@@ -47,6 +57,19 @@ struct MainView: View {
         }
         UITabBar.appearance().standardAppearance = bar
         UITabBar.appearance().scrollEdgeAppearance = bar
+    }
+}
+
+/// The system switches tabs without a transition: this fades the new one in.
+private struct TabFade: ViewModifier {
+    let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(active ? 1 : 0)
+            .offset(y: active || reduceMotion ? 0 : 8)
+            .animation(active ? Motion.standard : nil, value: active)
     }
 }
 

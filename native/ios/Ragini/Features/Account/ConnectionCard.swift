@@ -14,9 +14,11 @@ struct ConnectionCard: View {
         Card {
             Text("Connection").textStyle(.label)
             HStack(spacing: Theme.Spacing.sm) {
-                Circle().fill(status.color).frame(width: 9, height: 9).accessibilityHidden(true)
+                StatusDot(color: status.color, pulses: status.waiting)
                 Text(status.text).font(Theme.Fonts.sans(15, .semibold)).foregroundStyle(Theme.Colors.paper)
+                    .contentTransition(.opacity)
             }
+            .animation(Motion.standard, value: status.text)
             .padding(.top, 14)
             Text(connection.serverAddress)
                 .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.Colors.paperDim)
@@ -55,13 +57,13 @@ struct ConnectionCard: View {
         .errorAlert("Failed", signOut)
     }
 
-    private var status: (text: String, color: Color) {
+    private var status: (text: String, color: Color, waiting: Bool) {
         switch model.connection.phase {
-        case .ready(let route): return ("Connected · \(route.label)", Theme.Colors.mint)
-        case .checking, .connecting: return ("Connecting…", Theme.Colors.warn)
-        case .needsLogin: return ("Sign this phone in", Theme.Colors.warn)
-        case .needsApproval: return ("Waiting for approval", Theme.Colors.warn)
-        case .failed: return ("Could not connect", Theme.Colors.bad)
+        case .ready(let route): return ("Connected · \(route.label)", Theme.Colors.mint, false)
+        case .checking, .connecting: return ("Connecting…", Theme.Colors.warn, true)
+        case .needsLogin: return ("Sign this phone in", Theme.Colors.warn, false)
+        case .needsApproval: return ("Waiting for approval", Theme.Colors.warn, false)
+        case .failed: return ("Could not connect", Theme.Colors.bad, false)
         }
     }
 
@@ -85,20 +87,23 @@ struct ConnectionCard: View {
                 .frame(minHeight: 36)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         if let details {
             Text(details)
                 .font(Theme.Fonts.mono(10))
                 .foregroundStyle(Theme.Colors.paperDim)
                 .textSelection(.enabled)
+                .transition(.expand)
                 .padding(.bottom, Theme.Spacing.sm)
         }
     }
 
     /// Same content as the details on the connection screen.
     private func toggleDetails() async {
-        if details != nil { details = nil; return }
+        if details != nil { withAnimation(Motion.standard) { details = nil }; return }
         let lines = await TailnetNode.logs().split(separator: "\n").suffix(40)
-        details = lines.isEmpty ? "No log lines yet." : lines.joined(separator: "\n")
+        withAnimation(Motion.standard) {
+            details = lines.isEmpty ? "No log lines yet." : lines.joined(separator: "\n")
+        }
     }
 }
