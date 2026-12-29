@@ -138,9 +138,11 @@ class ApiTest {
         assertEquals(listOf(seeded.id), found.records.map { it.id })
 
         val due = records.list(RecordsQuery(paidStatus = "due", limit = 500))
-        assertEquals(
-            server.records.filter { it.balance > 0 }.map { it.id }.toSet(),
-            due.records.map { it.id }.toSet(),
+        // The test server also holds a month of other bookings, some unpaid.
+        assertTrue(due.records.all { it.balance > 0 })
+        assertTrue(
+            due.records.map { it.id }.toSet()
+                .containsAll(server.records.filter { it.balance > 0 }.map { it.id }),
         )
 
         val today = records.list(RecordsQuery(date = server.today, limit = 500))

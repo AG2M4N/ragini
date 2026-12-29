@@ -39,6 +39,11 @@ struct Screen<Content: View, Accessory: View>: View {
         .scrollDismissesKeyboard(.interactively)
         .modifier(PullToRefresh(action: onRefresh))
         .background(Theme.Colors.bg.ignoresSafeArea())
+        // Without this, scrolled content shows through behind the clock and
+        // battery: a zero-height strip that grows up into the status bar area.
+        .overlay(alignment: .top) {
+            Theme.Colors.bg.frame(height: 0).ignoresSafeArea(edges: .top)
+        }
     }
 
     private var header: some View {

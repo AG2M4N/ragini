@@ -145,7 +145,8 @@ private fun DrawScope.drawTrend(
         val text = "peak ${rupeeSign(series[peak].revenue)} · ${shortDate(series[peak].date)}"
         val label = measurer.measure(text, AXIS)
         val width = label.size.width
-        val labelLeft = (x(peak) - width / 2f).coerceIn(0f, (size.width - width).coerceAtLeast(0f))
+        // Kept clear of the scale's labels in the left margin.
+        val labelLeft = (x(peak) - width / 2f).coerceIn(left, (size.width - width).coerceAtLeast(left))
         val labelTop = at(peak).y - 8.dp.toPx() - label.size.height
         drawText(label, RaginiColors.paper2, Offset(labelLeft, labelTop))
     }

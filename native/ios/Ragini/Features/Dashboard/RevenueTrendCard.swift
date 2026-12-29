@@ -107,7 +107,8 @@ struct RevenueTrendCard: View {
             context.fill(circle(points[peak], 4), with: .color(Theme.Colors.mint))
             let text = label(peakText, Theme.Colors.paper2)
             let half = text.measure(in: size).width / 2
-            let x = min(max(points[peak].x, half), size.width - half)
+            // Kept clear of the scale's labels in the left margin.
+            let x = min(max(points[peak].x, plot.minX + half), size.width - half)
             context.draw(text, at: CGPoint(x: x, y: points[peak].y - 8), anchor: .bottom)
         }
 
