@@ -57,7 +57,21 @@ def nodes():
     return found
 
 
-def shot(name):
+def in_front():
+    """Whether the app is what the user sees, rather than gone after a crash."""
+    top = adb("shell", "dumpsys", "activity", "activities", check=False)
+    return any(PACKAGE in line for line in top.splitlines()
+               if "ResumedActivity" in line or "topResumedActivity" in line)
+
+
+def save_logs():
+    (shots_dir / "crash.txt").write_text(adb("logcat", "-b", "crash", "-d", check=False))
+    (shots_dir / "logcat.txt").write_text(adb("logcat", "-d", "-t", "1500", check=False))
+
+
+def shot(name, checked=True):
+    if checked and not in_front():
+        fail(f"the app was no longer open at \"{name}\"")
     global shot_number
     shot_number += 1
     path = shots_dir / f"{shot_number:02d}-{name}.png"
@@ -66,7 +80,11 @@ def shot(name):
 
 
 def fail(message):
-    shot("FAILED")
+    save_logs()
+    shot("FAILED", checked=False)
+    crash = (shots_dir / "crash.txt").read_text().strip()
+    if crash:
+        print("Crash log:\n" + "\n".join(crash.splitlines()[:80]))
     print("On screen:", sorted({t for t, _, _ in nodes() if t})[:60])
     sys.exit(f"SMOKE TEST FAILED: {message}")
 
@@ -227,7 +245,8 @@ def film():
     for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         adb("shell", "settings", "put", "global", scale, "1")
     # Both are looked up now: finding them later would wait for the animations.
-    tabs = {t: c for t, _, c in nodes() if t in ("Home", "Records", "Reports", "Account")}
+    names = ("Home", "Records", "Reports", "Account")
+    tabs = {t: c for t, _, c in nodes() if t in names}
     adb("shell", "am", "force-stop", PACKAGE)
     camera = subprocess.Popen(["adb", "shell", "screenrecord", "--time-limit", "40", "--size", "540x1200",
                                "/sdcard/motion.mp4"])
