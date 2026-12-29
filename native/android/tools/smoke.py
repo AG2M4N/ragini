@@ -118,7 +118,8 @@ if any(t == "Continue here" for t, _, _ in nodes()):
     tap_text("Continue here")
 
 wait_for(lambda t: t == "Records", "the main screen after signing in", timeout=60)
-time.sleep(4)  # let the dashboard load its figures
+wait_for(lambda t: t == "Server online", "the loaded dashboard", timeout=60)
+time.sleep(2)  # let the charts draw
 shot("home")
 for part in ("home-charts", "home-lower"):
     adb("shell", "input", "swipe", "500", "1700", "500", "500", "500")

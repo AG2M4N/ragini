@@ -50,7 +50,9 @@ final class SmokeTests: XCTestCase {
 
         let recordsTab = tab("Records")
         XCTAssertTrue(recordsTab.waitForExistence(timeout: 30), "Did not reach the main screen after signing in")
-        sleep(3) // let the dashboard load its figures
+        XCTAssertTrue(app.staticTexts["Server online"].waitForExistence(timeout: 40),
+                      "The dashboard did not finish loading")
+        sleep(2) // let the charts draw
         shot("home")
         app.swipeUp()
         shot("home-charts")
