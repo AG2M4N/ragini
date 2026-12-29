@@ -54,6 +54,12 @@ final class SmokeTests: XCTestCase {
                       "The dashboard did not finish loading")
         sleep(2) // let the charts draw
         shot("home")
+        app.buttons["Previous week"].tap()
+        sleep(1)
+        shot("home-week-before")
+        XCTAssertTrue(app.buttons["Today ›"].exists, "Another week shows no way back to today")
+        app.buttons["Today ›"].tap()
+        sleep(1)
         app.swipeUp()
         shot("home-charts")
         app.swipeUp()

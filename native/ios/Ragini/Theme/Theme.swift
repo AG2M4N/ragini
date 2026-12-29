@@ -70,7 +70,10 @@ enum Theme {
     /// Fonts by point size. All of them follow the phone's text-size setting
     /// (the app caps it, see RaginiApp).
     enum Fonts {
+        /// Names and titles. Not for figures: Georgia's digits have different heights.
         static func serif(_ size: CGFloat) -> Font { .custom("Georgia", size: size) }
+        /// Amounts and counts: plain, equally tall and equally wide digits.
+        static func figure(_ size: CGFloat) -> Font { sans(size, .semibold).monospacedDigit() }
         static func mono(_ size: CGFloat) -> Font { .custom("Menlo", size: size) }
         static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
             .system(size: min(UIFontMetrics.default.scaledValue(for: size), size * 1.35), weight: weight)

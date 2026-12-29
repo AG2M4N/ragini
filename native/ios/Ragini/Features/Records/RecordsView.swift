@@ -327,7 +327,7 @@ private struct RecordRow: View {
         HStack(alignment: .top, spacing: Theme.Spacing.md) {
             Text(mark)
                 // Fixed: the square does not grow with the phone's text size.
-                .font(.custom("Georgia", fixedSize: mark.count <= 3 ? 20 : mark.count == 4 ? 16 : 11).bold())
+                .font(.system(size: mark.count <= 3 ? 18 : mark.count == 4 ? 15 : 11, weight: .bold).monospacedDigit())
                 .foregroundStyle(due ? Theme.Colors.bad : Theme.Colors.good)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
@@ -364,7 +364,7 @@ private struct RecordRow: View {
             WidthCap(max: 110) {
                 VStack(alignment: .trailing, spacing: 4) {
                     Text("₹" + indianNumber(r.payable))
-                        .font(Theme.Fonts.serif(17))
+                        .font(Theme.Fonts.figure(15))
                         .foregroundStyle(Theme.Colors.paper)
                     Text(relativeTime(r.updatedAt)).textStyle(.mute)
                 }
@@ -444,7 +444,7 @@ private struct DaySummaryStrip: View {
                        border: Color = .clear) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(value)
-                .font(Theme.Fonts.serif(value.count > 9 ? 14 : value.count > 7 ? 17 : 20))
+                .font(Theme.Fonts.figure(value.count > 9 ? 14 : value.count > 7 ? 16 : 18))
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)

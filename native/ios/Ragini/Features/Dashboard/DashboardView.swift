@@ -92,7 +92,7 @@ struct DashboardView: View {
 
         if model.isOwner {
             hero(series: series, selected: selected, day: day, isToday: isToday,
-                 back: isLatest ? nil : endsToday ? "Today ›" : "Latest ›").entrance(1)
+                 endsToday: endsToday, back: isLatest ? nil : endsToday ? "Today ›" : "Latest ›").entrance(1)
             RevenueTrendCard(series: series, selected: selected).entrance(2)
         }
 
@@ -118,7 +118,7 @@ struct DashboardView: View {
 
     /// - Parameter back: title of the button to the newest day, unless it is selected.
     private func hero(series: [RevenuePoint], selected: Int, day: RevenuePoint?, isToday: Bool,
-                      back: String?) -> some View {
+                      endsToday: Bool, back: String?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 DashboardCaption(isToday ? "Today's revenue" : Self.dayLabel(day?.date),
@@ -143,22 +143,23 @@ struct DashboardView: View {
             }
             // Counts up only when there was nothing before.
             CountingText(value: day?.revenue ?? 0, fromZero: stats.isFresh) { amount in
-                (Text("₹").font(Theme.Fonts.serif(30)).foregroundStyle(Theme.Colors.paper.opacity(0.7))
-                    + Text(indianNumber(amount))
-                    .font(Theme.Fonts.serif(48).monospacedDigit()).foregroundStyle(Theme.Colors.paper))
-                    .tracking(-1.2)
+                Text(DashboardFormat.amount(amount))
+                    .font(Theme.Fonts.sans(44, .bold).monospacedDigit()).foregroundColor(Theme.Colors.paper)
+                    .tracking(-0.8)
             }
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .padding(.top, 6)
-            if let day, let before = DashboardFormat.previousRevenue(in: series, at: selected) {
-                ChangePill(now: day.revenue, before: before).padding(.top, 6).transition(.opacity)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .padding(.top, 6)
+            if let day {
+                ChangePill(now: day.revenue, before: DashboardFormat.previousRevenue(in: series, at: selected),
+                           than: isToday ? "yesterday" : "the day before")
+                    .padding(.top, 8)
             }
             if series.count >= 2 {
-                RevenueCandleChart(series: series, start: start(in: series), selected: selected) {
-                    select($0, in: series)
-                }
-                .padding(.top, Theme.Spacing.md)
+                RevenueWeekChart(series: series, start: start(in: series), selected: selected, endsToday: endsToday,
+                                 onSelect: { select($0, in: series) },
+                                 onPage: { page($0, from: selected, in: series) })
+                    .padding(.top, Theme.Spacing.xl)
             }
         }
         .modifier(HeroBlock())
@@ -182,15 +183,15 @@ struct DashboardView: View {
 
         sectionLabel("Stats · " + (isThisMonth ? "this month" : Self.format(now, "MMMM"))).entrance(4)
         tiles(4) {
-            StatTile(label: "Total revenue", value: "₹" + Self.short(revenue), hint: "\(bills) bills")
-            StatTile(label: "Collected", value: collected.map { "₹" + Self.short($0) } ?? "—", hint: "received")
+            StatTile(label: "Total revenue", value: DashboardFormat.amount(revenue), hint: "\(bills) bills")
+            StatTile(label: "Collected", value: collected.map(DashboardFormat.amount) ?? "—", hint: "received")
         }
         tiles(5) {
             StatTile(label: "Outstanding",
                      value: due.map { "₹" + indianNumber($0.amount) } ?? "—",
                      hint: due.map { Self.records($0.count) },
                      tone: due.map { $0.amount > 0 ? .bad : .good } ?? .neutral)
-            StatTile(label: "Avg bill", value: "₹" + Self.short(average), hint: "payable / bill")
+            StatTile(label: "Avg bill", value: DashboardFormat.amount(average), hint: "per bill")
         }
         CollectionCard(rate: rate, collected: collected, outstanding: due?.amount, discounts: discounts)
             .entrance(6)
@@ -206,7 +207,7 @@ struct DashboardView: View {
     // MARK: Chart selection
 
     private func start(in series: [RevenuePoint]) -> Int {
-        let latest = max(0, series.count - RevenueCandleChart.window)
+        let latest = max(0, series.count - RevenueWeekChart.window)
         return min(max(windowStart ?? latest, 0), latest)
     }
 
@@ -219,9 +220,22 @@ struct DashboardView: View {
             selectedIndex = new == last ? nil : new
             if new < start {
                 windowStart = new
-            } else if new >= start + RevenueCandleChart.window {
-                windowStart = new - RevenueCandleChart.window + 1
+            } else if new >= start + RevenueWeekChart.window {
+                windowStart = new - RevenueWeekChart.window + 1
             }
+        }
+    }
+
+    /// Shows the week before or after; the same day of it is selected.
+    private func page(_ step: Int, from selected: Int, in series: [RevenuePoint]) {
+        let latest = max(0, series.count - RevenueWeekChart.window)
+        let old = start(in: series)
+        let new = min(max(old + step * RevenueWeekChart.window, 0), latest)
+        guard new != old else { return }
+        let day = selected + new - old
+        withAnimation(Motion.standard) {
+            windowStart = new == latest ? nil : new
+            selectedIndex = day == series.count - 1 ? nil : day
         }
     }
 
@@ -299,11 +313,6 @@ struct DashboardView: View {
     }
 
     private static func records(_ count: Int) -> String { "\(count) record\(count == 1 ? "" : "s")" }
-
-    /// Lakhs from one lakh up: 123456 → "1.2L".
-    private static func short(_ amount: Double) -> String {
-        abs(amount) >= 100_000 ? String(format: "%.1fL", amount / 100_000) : indianNumber(amount)
-    }
 
     private static func todayLabel() -> String {
         "Today, " + format(Date(), "EEEE d MMMM", locale: "en_GB")

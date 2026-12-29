@@ -13,8 +13,7 @@ struct ActionCard: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Text(indianNumber(count))
-                    .font(Theme.Fonts.serif(30).monospacedDigit())
-                    .tracking(-0.6)
+                    .font(Theme.Fonts.figure(26))
                     .foregroundStyle(alert ? Theme.Colors.accent : Theme.Colors.paper)
                     .rolls(count)
                     .frame(minWidth: 48, alignment: .leading)

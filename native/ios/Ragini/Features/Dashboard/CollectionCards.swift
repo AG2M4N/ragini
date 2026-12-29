@@ -46,7 +46,7 @@ struct CollectionCard: View {
                 }
             }
             Text(percent)
-                .font(Theme.Fonts.serif(20).monospacedDigit())
+                .font(Theme.Fonts.figure(19))
                 .foregroundStyle(Theme.Colors.paper)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)

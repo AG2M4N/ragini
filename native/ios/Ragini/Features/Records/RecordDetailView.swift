@@ -249,8 +249,8 @@ private struct FinancialCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Balance").font(Theme.Fonts.sans(14, .semibold)).foregroundStyle(Theme.Colors.paper)
                 Spacer()
-                Text(balance > 0 ? money(balance) : "₹0 · settled")
-                    .font(Theme.Fonts.serif(26))
+                Text(balance > 0 ? money(balance) : "Settled")
+                    .font(Theme.Fonts.figure(22))
                     .foregroundStyle(balance > 0 ? Theme.Colors.bad : Theme.Colors.good)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)

@@ -2,18 +2,20 @@ import SwiftUI
 
 /// Texts and dates the dashboard's charts share.
 enum DashboardFormat {
-    /// "₹1,23,456"
-    static func amount(_ value: Double) -> String { "₹" + indianNumber(value) }
+    /// "₹1,23,456", in whole rupees.
+    static func amount(_ value: Double) -> String { "₹" + indianNumber(value.rounded()) }
 
-    /// Short amounts for chart axes: "₹950", "₹1.2k", "₹15k", "₹1.2L", "₹3L".
-    static func compactRupees(_ value: Double) -> String {
+    /// The one short form, only used inside charts, where there is no room for
+    /// the full amount: "0", "950", "2.6k", "15k", "1.2L".
+    static func short(_ value: Double) -> String {
         func oneDecimal(_ n: Double) -> String {
             let s = String(format: "%.1f", n)
             return s.hasSuffix(".0") ? String(s.dropLast(2)) : s
         }
-        if value < 1000 { return amount(value.rounded()) }
-        if value < 100_000 { return "₹\(oneDecimal(value / 1000))k" }
-        return "₹\(oneDecimal(value / 100_000))L"
+        if value < 999.5 { return indianNumber(value.rounded()) }
+        // 99,960 would round to "100k".
+        if value < 99_950 { return oneDecimal(value / 1000) + "k" }
+        return oneDecimal(value / 100_000) + "L"
     }
 
     /// Top of a chart axis: the smallest 1, 2, 3, 4, 5, 6, 8 or 10 × 10ⁿ that is
@@ -29,20 +31,26 @@ enum DashboardFormat {
         parseServerDate(iso).map { DashboardView.format($0, "d MMM", locale: "en_IN") } ?? iso
     }
 
-    /// "2026-12-12" → "S"
-    static func weekdayLetter(_ iso: String) -> String {
+    /// "2026-12-12" → "Sat"
+    static func weekday(_ iso: String) -> String {
         guard let date = parseServerDate(iso) else { return "" }
         let weekday = Calendar(identifier: .gregorian).component(.weekday, from: date)
-        return ["S", "M", "T", "W", "T", "F", "S"][weekday - 1]
+        return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][weekday - 1]
+    }
+
+    /// "23 – 29 Dec", or "28 Nov – 4 Dec" across months.
+    static func range(from first: String?, to last: String?) -> String {
+        guard let first, let last, first != last else { return first.map(dayMonth) ?? "" }
+        let sameMonth = first.prefix(7) == last.prefix(7)
+        return "\(sameMonth ? dayNumber(first) : dayMonth(first)) – \(dayMonth(last))"
     }
 
     /// "2026-12-12" → "12"
     static func dayNumber(_ iso: String) -> String { String(Int(iso.suffix(2)) ?? 0) }
 
-    /// Revenue of the day before; nil when there is nothing to compare with.
+    /// Revenue of the day before; nil when the series does not go back that far.
     static func previousRevenue(in series: [RevenuePoint], at index: Int) -> Double? {
-        guard index > 0, index < series.count, series[index - 1].revenue > 0 else { return nil }
-        return series[index - 1].revenue
+        index > 0 && index < series.count ? series[index - 1].revenue : nil
     }
 }
 

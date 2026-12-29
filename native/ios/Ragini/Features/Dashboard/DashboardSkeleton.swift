@@ -39,16 +39,26 @@ struct DashboardSkeleton: View {
         let grey = Theme.Colors.paper.opacity(0.14)
         return VStack(alignment: .leading, spacing: 0) {
             SkeletonBar(width: 120, height: 10, color: grey)
-            SkeletonBar(width: 200, height: 44, radius: 10, color: grey).padding(.top, 14)
+            SkeletonBar(width: 180, height: 40, radius: 10, color: grey).padding(.top, 12)
+            SkeletonBar(width: 170, height: 24, radius: 12, color: grey).padding(.top, 12)
+            SkeletonBar(width: 90, height: 12, color: grey).padding(.top, 35)
             HStack(alignment: .bottom, spacing: 0) {
                 ForEach(Array(Self.bars.enumerated()), id: \.offset) { _, h in
-                    SkeletonBar(width: 22, height: 110 * h, radius: 6, color: grey).frame(maxWidth: .infinity)
+                    VStack(spacing: 9) {
+                        SkeletonBar(width: 30, height: 118 * h, radius: 7, color: grey)
+                        SkeletonBar(width: 24, height: 20, color: grey)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: 130, alignment: .bottom)
-            .padding(.top, 46)
-            .padding(.horizontal, 28)
-            .padding(.bottom, 32)
+            .frame(height: 176, alignment: .bottom)
+            .padding(.top, 23)
+            SkeletonBar(height: 1, color: grey).padding(.vertical, 14)
+            HStack(spacing: Theme.Spacing.md) {
+                ForEach(0..<2, id: \.self) { _ in
+                    SkeletonBar(width: 90, height: 32, color: grey).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
         }
         .modifier(HeroBlock())
     }

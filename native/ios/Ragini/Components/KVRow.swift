@@ -44,7 +44,7 @@ struct KVText: View {
 
     var body: some View {
         Text(value)
-            .font(total ? Theme.Fonts.serif(18) : Theme.Fonts.sans(13).monospacedDigit())
+            .font(total ? Theme.Fonts.figure(17) : Theme.Fonts.sans(13).monospacedDigit())
             .foregroundStyle(tone.value)
             .multilineTextAlignment(.trailing)
     }

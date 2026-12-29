@@ -12,7 +12,7 @@ struct RevenueTrendCard: View {
             DashboardCaption("Last 30 days")
             HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
                 Text(DashboardFormat.amount(total))
-                    .font(Theme.Fonts.serif(26).monospacedDigit()).tracking(-0.4)
+                    .font(Theme.Fonts.figure(24))
                     .foregroundStyle(Theme.Colors.paper)
                     .rolls(total)
                 Text("\(indianNumber(bookings)) booking\(bookings == 1 ? "" : "s")")
@@ -27,13 +27,23 @@ struct RevenueTrendCard: View {
                     .font(Theme.Fonts.sans(13)).foregroundStyle(Theme.Colors.paperDim)
                     .padding(.top, Theme.Spacing.md)
             } else {
-                Grow(delay: 0.15) { TrendDrawing(series: series, selected: selected, peak: peak, peakText: peakText, grow: $0) }
+                Grow(delay: 0.15) { TrendDrawing(series: series, selected: selected, peak: peak, grow: $0) }
                     .animation(Motion.chart, value: series)
                     .frame(height: 150)
                     .padding(.top, Theme.Spacing.md)
                     .accessibilityElement()
                     .accessibilityLabel("Daily revenue, last 30 days")
                     .accessibilityValue(summary)
+                // Said under the chart, not in it, where it would lie over the line.
+                if let peak {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Circle().fill(Theme.Colors.mint).frame(width: 8, height: 8)
+                        Text("Best day: \(DashboardFormat.amount(series[peak].revenue)) on \(DashboardFormat.dayMonth(series[peak].date))")
+                            .font(Theme.Fonts.sans(12.5).monospacedDigit()).foregroundStyle(Theme.Colors.paper2)
+                    }
+                    .padding(.top, Theme.Spacing.md)
+                    .accessibilityHidden(true) // part of the chart's value
+                }
             }
         }
     }
@@ -46,13 +56,12 @@ struct RevenueTrendCard: View {
         return highest > 0 ? series.firstIndex { $0.revenue == highest } : nil
     }
 
-    private var peakText: String? {
-        peak.map { "peak \(DashboardFormat.amount(series[$0].revenue)) · \(DashboardFormat.dayMonth(series[$0].date))" }
-    }
-
     private var summary: String {
         var parts = ["Total \(DashboardFormat.amount(total))"]
-        if let peakText { parts.append(peakText) }
+        if let peak {
+            parts.append("best day \(DashboardFormat.amount(series[peak].revenue)) on "
+                + DashboardFormat.dayMonth(series[peak].date))
+        }
         if series.indices.contains(selected) {
             parts.append("Selected \(DashboardFormat.dayMonth(series[selected].date)): "
                 + DashboardFormat.amount(series[selected].revenue))
@@ -66,15 +75,13 @@ struct RevenueTrendCard: View {
 private struct TrendDrawing: View, Animatable {
     let series: [RevenuePoint]
     let peak: Int?
-    let peakText: String?
     /// Highest value of the scale.
     private let top: Double
     private var values: ChartValues
 
-    init(series: [RevenuePoint], selected: Int, peak: Int?, peakText: String?, grow: Double) {
+    init(series: [RevenuePoint], selected: Int, peak: Int?, grow: Double) {
         self.series = series
         self.peak = peak
-        self.peakText = peakText
         let top = DashboardFormat.axisTop(series.map(\.revenue).max() ?? 0)
         self.top = top
         values = ChartValues([grow, Double(selected)] + series.map { max(0, $0.revenue) / top })
@@ -98,13 +105,13 @@ private struct TrendDrawing: View, Animatable {
             context.resolve(Text(text).font(Theme.Fonts.sans(10).monospacedDigit()).foregroundStyle(color))
         }
 
-        let levels = [0, top / 2, top].map { (value: $0, text: label(DashboardFormat.compactRupees($0))) }
+        let levels = [0, top / 2, top].map { (value: $0, text: label(DashboardFormat.short($0))) }
         let axisWidth = levels.map { $0.text.measure(in: size).width }.max() ?? 0
         let textHeight = levels[0].text.measure(in: size).height
         // 7 points at the right keep the ring around the last day whole.
-        let plot = CGRect(x: axisWidth + 8, y: textHeight + 10,
+        let plot = CGRect(x: axisWidth + 8, y: textHeight / 2 + 2,
                           width: size.width - axisWidth - 8 - 7,
-                          height: size.height - 2 * textHeight - 18)
+                          height: size.height - 1.5 * textHeight - 12)
         func y(share: Double) -> CGFloat { plot.maxY - CGFloat(share) * plot.height }
         let points = series.indices.map { i in
             CGPoint(x: plot.minX + plot.width * CGFloat(i) / CGFloat(series.count - 1), y: y(share: values.v[i + 2]))
@@ -143,13 +150,8 @@ private struct TrendDrawing: View, Animatable {
                                y: points[left].y + (points[right].y - points[left].y) * part)
             shade.stroke(circle(ring, 6), with: .color(Theme.Colors.paper), lineWidth: 2)
         }
-        if let peak, let peakText {
+        if let peak {
             shade.fill(circle(points[peak], 4), with: .color(Theme.Colors.mint))
-            let text = label(peakText, Theme.Colors.paper2)
-            let half = text.measure(in: size).width / 2
-            // Kept clear of the scale's labels in the left margin.
-            let x = min(max(points[peak].x, plot.minX + half), size.width - half)
-            shade.draw(text, at: CGPoint(x: x, y: points[peak].y - 8), anchor: .bottom)
         }
 
         let last = series.count - 1
