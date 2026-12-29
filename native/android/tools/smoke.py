@@ -172,6 +172,20 @@ adb("shell", "input", "swipe", "500", "1600", "500", "500", "400")
 time.sleep(1)
 shot("account-lower")
 
+# The built-in Tailscale has to start and reach Tailscale's servers. This phone
+# is not signed in there, so asking for that is as far as it can get.
+for _ in range(2):
+    adb("shell", "input", "swipe", "500", "700", "500", "1800", "400")
+    time.sleep(1)
+tap_text("Tailscale")
+wait_for(lambda t: t == "Sign in with Tailscale", "Tailscale's request to sign in", timeout=90)
+time.sleep(1)
+shot("tailscale-sign-in")
+tap_text("Automatic")
+wait_for(lambda t: t.startswith("Connected"), "the direct connection", timeout=40)
+time.sleep(2)
+shot("automatic-again")
+
 
 # ── Without a network ───────────────────────────────────────────────────────
 

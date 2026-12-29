@@ -35,6 +35,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,7 +59,7 @@ var (
 // persistent directory of the app — it holds the node's identity, so the user
 // stays signed in across launches. hostname is how this phone appears in the
 // Tailscale admin console.
-func Start(stateDir, hostname string) error {
+func Start(stateDir, hostname string) (err error) {
 	mu.Lock()
 	defer mu.Unlock()
 	if srv != nil {
@@ -67,6 +69,19 @@ func Start(stateDir, hostname string) error {
 		return errors.New("tailnet: stateDir is required")
 	}
 	logs.keepIn(filepath.Join(stateDir, "ragini-tailnet.log"))
+	// Tailscale panics about some things an app cannot help. Without this, that
+	// would close the whole app instead of showing what is wrong.
+	defer func() {
+		if r := recover(); r != nil {
+			logs.logf("tailnet: start panicked: %v\n%s", r, debug.Stack())
+			err = fmt.Errorf("tailnet: start: %v", r)
+		}
+	}()
+	if runtime.GOOS == "android" {
+		if err := useDirs(stateDir); err != nil {
+			return fmt.Errorf("tailnet: start: %w", err)
+		}
+	}
 	s := &tsnet.Server{
 		Dir:      stateDir,
 		Hostname: hostname,
@@ -83,6 +98,24 @@ func Start(stateDir, hostname string) error {
 		return fmt.Errorf("tailnet: local client: %w", err)
 	}
 	srv, lc = s, c
+	return nil
+}
+
+// useDirs tells Go and Tailscale to keep their files under stateDir. Android
+// gives an app's process no home or temporary directory, and what the app sets
+// with setenv does not reach Go, which has its own copy of the environment.
+func useDirs(stateDir string) error {
+	tmp := filepath.Join(stateDir, "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		return err
+	}
+	for name, dir := range map[string]string{
+		"HOME": stateDir, "TMPDIR": tmp, "TS_LOGS_DIR": stateDir,
+	} {
+		if err := os.Setenv(name, dir); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

@@ -3,7 +3,6 @@ package ragini.mobile.connection
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
-import android.system.Os
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -28,10 +27,8 @@ class TailnetNode(context: Context) {
     /** Does nothing when the node is already running. */
     suspend fun start() {
         call {
-            // Go has no usable default temp or home directory on Android.
-            Os.setenv("TMPDIR", app.cacheDir.absolutePath, true)
-            Os.setenv("HOME", app.filesDir.absolutePath, true)
-            // Holds the node's identity, so the phone stays signed in.
+            // Holds the node's identity, so the phone stays signed in, and
+            // everything else Tailscale writes.
             val stateDir = File(app.filesDir, "tailnet")
             stateDir.mkdirs()
             Tailnet.start(stateDir.absolutePath, hostname())
