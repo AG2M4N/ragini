@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-enum class LineIconKind { PHONE, CHAT, CLOCK, SEARCH, PERSON, KEY }
+enum class LineIconKind { PHONE, CHAT, CLOCK, SEARCH, PERSON, KEY, CHECK, BACK, FORWARD }
 
 /**
  * A small outline icon. Drawn here because the fonts only have these as emoji,
@@ -71,6 +71,18 @@ fun LineIcon(kind: LineIconKind, color: Color, modifier: Modifier = Modifier, si
             LineIconKind.PERSON -> {
                 circle(12f, 8f, 4f)
                 arc(4.5f, 14f, 15f, start = 180f, sweep = 180f)
+            }
+            LineIconKind.BACK -> {
+                line(14.5f, 6f, 8.5f, 12f)
+                line(8.5f, 12f, 14.5f, 18f)
+            }
+            LineIconKind.FORWARD -> {
+                line(9.5f, 6f, 15.5f, 12f)
+                line(15.5f, 12f, 9.5f, 18f)
+            }
+            LineIconKind.CHECK -> {
+                line(4.5f, 12.5f, 9.5f, 17.5f)
+                line(9.5f, 17.5f, 19.5f, 6.5f)
             }
             LineIconKind.KEY -> {
                 circle(7.5f, 12f, 4f)

@@ -3,10 +3,12 @@ package ragini.mobile.theme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /** Text presets. Change one with `RaginiText.body.copy(...)`. */
 object RaginiText {
+    /** For names and titles. Not for figures: its digits have different heights. */
     val serif: FontFamily = FontFamily.Serif
     val monoFamily: FontFamily = FontFamily.Monospace
 
@@ -17,13 +19,17 @@ object RaginiText {
         color = RaginiColors.paper,
     )
     val h2 = TextStyle(fontFamily = serif, fontSize = 18.sp, color = RaginiColors.paper)
-    val hero = TextStyle(
-        fontFamily = serif,
-        fontSize = 48.sp,
-        lineHeight = 50.sp,
-        letterSpacing = (-1.2).sp,
+
+    /** Amounts and counts, everywhere: plain digits, all as high and as wide. */
+    fun figure(size: TextUnit) = TextStyle(
+        fontSize = size,
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
         color = RaginiColors.paper,
     )
+
+    /** The one big figure of a screen. */
+    val hero = figure(44.sp).copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
 
     /** Small caps-style heading. Pass the text through `uppercase()`. */
     val label = TextStyle(

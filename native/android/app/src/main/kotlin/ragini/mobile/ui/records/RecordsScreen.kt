@@ -1,8 +1,12 @@
 package ragini.mobile.ui.records
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -36,7 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -59,33 +64,56 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import ragini.core.Endpoints
 import ragini.core.RecordSummary
 import ragini.core.RecordsQuery
 import ragini.core.indianNumber
 import ragini.core.relativeTime
+import ragini.mobile.LocalAppState
 import ragini.mobile.components.Badge
+import ragini.mobile.components.Bone
+import ragini.mobile.components.BoneText
 import ragini.mobile.components.Chip
 import ragini.mobile.components.ErrorBox
 import ragini.mobile.components.LineIcon
 import ragini.mobile.components.LineIconKind
-import ragini.mobile.components.LoadingRow
+import ragini.mobile.components.Loaded
+import ragini.mobile.components.Morph
+import ragini.mobile.components.ReportBadge
+import ragini.mobile.components.RollingText
 import ragini.mobile.components.ScreenFrame
 import ragini.mobile.components.ScreenHeader
+import ragini.mobile.components.Skeleton
+import ragini.mobile.components.Swap
 import ragini.mobile.components.TextLink
 import ragini.mobile.components.Tone
+import ragini.mobile.components.entrance
+import ragini.mobile.components.glide
 import ragini.mobile.components.personInitials
+import ragini.mobile.components.pressable
+import ragini.mobile.components.rememberHaptics
+import ragini.mobile.connection.ConnectionRoute
+import ragini.mobile.connection.ConnectionState
 import ragini.mobile.currentApi
 import ragini.mobile.navigation.LocalNavigator
+import ragini.mobile.theme.Motion
 import ragini.mobile.theme.Radius
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
 import ragini.mobile.theme.Spacing
 import ragini.mobile.ui.common.rememberLoad
+import ragini.mobile.ui.common.rememberNow
 
 private const val PAGE_SIZE = 100
+
+// Often on the clinic's own Wi-Fi; over Tailscale it may be mobile data.
 private const val REFRESH_MS = 5_000L
+private const val REFRESH_REMOTE_MS = 20_000L
+
+/** Rows stood in for while nothing is known yet. */
+private const val SKELETON_ROWS = 6
 private const val SEARCH_DELAY_MS = 300L
 private const val MAX_MISSING_SHOWN = 20
 
@@ -96,8 +124,12 @@ private const val MAX_MISSING_SHOWN = 20
 @Composable
 fun RecordsScreen() {
     val api = currentApi()
+    val app = LocalAppState.current
     val navigator = LocalNavigator.current
-    val now = rememberNow()
+    val connection by app.connection.state.collectAsStateWithLifecycle()
+    val onWifi = connection == ConnectionState.Ready(ConnectionRoute.LAN)
+    val refreshEveryMs = if (onWifi) REFRESH_MS else REFRESH_REMOTE_MS
+    val now = rememberNow(REFRESH_MS)
     val today = RecordDays.startOfDay(now)
 
     var search by rememberSaveable { mutableStateOf("") }
@@ -128,11 +160,10 @@ fun RecordsScreen() {
     // How many pages to show; scrolling to the end asks for one more.
     var pages by rememberSaveable(query.toString()) { mutableIntStateOf(1) }
     val latest = remember(query) { Latest() }
-    val records = rememberLoad("records/$query", refreshEveryMs = REFRESH_MS) {
+    val records = rememberLoad("records/$query", refreshEveryMs = refreshEveryMs) {
         loadListing(api, query, latest.listing, pages).also { latest.listing = it }
     }
     val listing = records.value
-    val loadingMore = listing != null && listing.hasMore && pages > listing.pages
 
     // One day is normally a single page, so it can be sorted by serial. All
     // dates keep the server's order (newest first), or rows would move while
@@ -146,7 +177,7 @@ fun RecordsScreen() {
     // the search and the filters do not change which records they see.
     val serialsDay = day ?: today
     val serialsDate = RecordDays.api(serialsDay)
-    val dayCheck = rememberLoad("serials/$serialsDate", refreshEveryMs = REFRESH_MS) {
+    val dayCheck = rememberLoad("serials/$serialsDate", refreshEveryMs = refreshEveryMs) {
         val page = api.records.list(RecordsQuery(date = serialsDate, limit = 500))
         DayCheck(
             missing = missingSerials(page.records),
@@ -155,7 +186,7 @@ fun RecordsScreen() {
     }
 
     ScreenFrame(
-        refreshing = records.refreshing && !loadingMore,
+        refreshing = records.refreshing,
         onRefresh = {
             records.refresh()
             dayCheck.refresh()
@@ -174,17 +205,23 @@ fun RecordsScreen() {
                         records.loading -> "Loading…"
                         else -> null
                     },
+                    modifier = Modifier.entrance(0),
                 )
             }
-            val dayRecords = dayCheck.value?.records
-            if (day != null && dayRecords != null) {
-                item(key = "summary") { DaySummary(dayRecords) }
+            val check = dayCheck.value
+            // Not for a day with more records than one request returns.
+            if (day != null && (check == null || check.records != null)) {
+                item(key = "summary") {
+                    DaySummary(check?.records, Modifier.glide(this).entrance(1))
+                }
             }
             item(key = "search") {
                 SearchField(
                     value = search,
                     onValueChange = { search = it },
                     modifier = Modifier
+                        .glide(this)
+                        .entrance(2)
                         .padding(horizontal = Spacing.lg)
                         .padding(bottom = Spacing.md),
                 )
@@ -195,6 +232,7 @@ fun RecordsScreen() {
                     today = today,
                     onChange = { day = it },
                     onPick = { showPicker = true },
+                    modifier = Modifier.glide(this).entrance(3),
                 )
             }
             item(key = "filters") {
@@ -203,13 +241,15 @@ fun RecordsScreen() {
                     onPaidStatus = { paidStatus = it },
                     reportStatus = reportStatus,
                     onReportStatus = { reportStatus = it },
+                    modifier = Modifier.glide(this).entrance(4),
                 )
             }
-            dayCheck.value?.let { check ->
+            if (check != null) {
                 item(key = "missing") {
                     MissingSerials(
                         missing = check.missing,
                         label = if (serialsDay == today) "today" else RecordDays.short(serialsDay),
+                        modifier = Modifier.glide(this).entrance(5),
                     )
                 }
             }
@@ -218,32 +258,41 @@ fun RecordsScreen() {
                     ErrorBox(
                         message = message,
                         modifier = Modifier
+                            .glide(this)
                             .padding(horizontal = Spacing.lg)
                             .padding(bottom = Spacing.sm),
                         onRetry = records::refresh,
                     )
                 }
             }
-            if (records.loading) item(key = "loading") { LoadingRow() }
+            if (records.loading) {
+                items(SKELETON_ROWS, key = { "skeleton/$it" }) { index ->
+                    RecordRowSkeleton(rowModifier(index))
+                }
+            }
             if (listing != null && rows.isEmpty()) {
                 item(key = "empty") {
                     Text(
                         text = "No records match these filters.",
                         style = RaginiText.dim.copy(fontSize = 13.sp),
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(top = Spacing.xl),
+                        modifier = Modifier
+                            .glide(this)
+                            .fillMaxWidth()
+                            .padding(top = Spacing.xl),
                     )
                 }
             }
-            items(items = rows, key = { it.id }) { record ->
+            itemsIndexed(items = rows, key = { _, record -> record.id }) { index, record ->
                 RecordRow(
                     record = record,
                     now = now,
-                    onClick = { navigator.openRecord(record.id) },
+                    onClick = {
+                        app.snapshots.noteRow(record, records.fetchedAt)
+                        navigator.openRecord(record.id)
+                    },
                     allDates = day == null,
-                    modifier = Modifier
-                        .padding(horizontal = Spacing.lg)
-                        .padding(bottom = Spacing.sm),
+                    modifier = rowModifier(index),
                 )
             }
             if (listing != null && listing.hasMore) {
@@ -252,7 +301,7 @@ fun RecordsScreen() {
                     LaunchedEffect(Unit) {
                         if (pages <= listing.pages) {
                             pages = listing.pages + 1
-                            records.refresh()
+                            records.reload()
                         }
                     }
                     Text(
@@ -278,18 +327,13 @@ fun RecordsScreen() {
     }
 }
 
-/** The time, moving on every few seconds so "2m ago" and "Today" stay right. */
+/** The first rows come in with the rest of the screen. */
 @Composable
-internal fun rememberNow(): Long {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(REFRESH_MS)
-            now = System.currentTimeMillis()
-        }
-    }
-    return now
-}
+private fun LazyItemScope.rowModifier(index: Int): Modifier = Modifier
+    .glide(this)
+    .entrance(index + 5)
+    .padding(horizontal = Spacing.lg)
+    .padding(bottom = Spacing.sm)
 
 // ── Loading ─────────────────────────────────────────────────────────────────
 
@@ -336,13 +380,17 @@ private suspend fun loadListing(
 
 // ── Day summary ─────────────────────────────────────────────────────────────
 
-/** How many bookings, what they come to, and what is still owed. */
+/**
+ * How many bookings, what they come to, and what is still owed.
+ *
+ * @param records null while they are not known.
+ */
 @Composable
-private fun DaySummary(records: List<RecordSummary>) {
-    val billed = records.sumOf { it.totalCharged - it.discount }
-    val due = records.sumOf { it.balance.coerceAtLeast(0.0) }
+private fun DaySummary(records: List<RecordSummary>?, modifier: Modifier = Modifier) {
+    val billed = records?.sumOf { it.totalCharged - it.discount }
+    val due = records?.sumOf { it.balance.coerceAtLeast(0.0) }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .padding(horizontal = Spacing.lg)
             .padding(bottom = Spacing.md)
             .fillMaxWidth()
@@ -351,26 +399,33 @@ private fun DaySummary(records: List<RecordSummary>) {
     ) {
         val block = Modifier.weight(1f).fillMaxHeight()
         SummaryBlock(
-            value = indianNumber(records.size),
+            value = records?.size?.toDouble(),
+            format = ::indianNumber,
             label = "Bookings",
             fill = RaginiColors.indigo,
             labelColor = RaginiColors.paper.copy(alpha = 0.7f),
             modifier = block,
         )
         SummaryBlock(
-            value = money(billed),
+            value = billed,
+            format = ::money,
             label = "Billed",
             fill = RaginiColors.card,
             labelColor = RaginiColors.paperDim,
             modifier = block.border(1.dp, RaginiColors.border2, RoundedCornerShape(Radius.md)),
         )
-        val dueColor = if (due > 0) RaginiColors.bad else RaginiColors.good
+        val tone = when {
+            due == null -> Tone.NEUTRAL
+            due > 0 -> Tone.BAD
+            else -> Tone.GOOD
+        }
         SummaryBlock(
-            value = money(due),
-            label = if (due > 0) "Due" else "All paid",
-            fill = if (due > 0) RaginiColors.badSoft else RaginiColors.goodSoft,
-            valueColor = dueColor,
-            labelColor = dueColor,
+            value = due,
+            format = ::money,
+            label = if (tone == Tone.GOOD) "All paid" else "Due",
+            fill = tone.background,
+            valueColor = tone.foreground,
+            labelColor = tone.foreground,
             modifier = block,
         )
     }
@@ -378,31 +433,47 @@ private fun DaySummary(records: List<RecordSummary>) {
 
 @Composable
 private fun SummaryBlock(
-    value: String,
+    value: Double?,
+    format: (Double) -> String,
     label: String,
     fill: Color,
     labelColor: Color,
     modifier: Modifier = Modifier,
     valueColor: Color = RaginiColors.paper,
 ) {
+    val shownFill by animateColorAsState(fill, Motion.standard(), label = "fill")
     Column(
         modifier = modifier
-            .background(fill, RoundedCornerShape(Radius.md))
+            .background(shownFill, RoundedCornerShape(Radius.md))
             .heightIn(min = 64.dp)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            text = value,
-            color = valueColor,
-            fontFamily = RaginiText.serif,
-            // A lakh and more would not fit a third of a narrow phone.
-            fontSize = when {
-                value.length <= 7 -> 20.sp
-                value.length <= 9 -> 17.sp
-                else -> 14.sp
+        Loaded(
+            value = value,
+            skeleton = {
+                BoneText(
+                    width = 48.dp,
+                    style = SUMMARY_FIGURE,
+                    color = RaginiColors.paper.copy(alpha = 0.12f),
+                    light = RaginiColors.paper.copy(alpha = 0.22f),
+                )
             },
-        )
+        ) { known ->
+            val length = format(known).length
+            RollingText(
+                value = known,
+                format = format,
+                style = SUMMARY_FIGURE,
+                color = valueColor,
+                // A lakh and more would not fit a third of a narrow phone.
+                fontSize = when {
+                    length <= 7 -> 18.sp
+                    length <= 9 -> 16.sp
+                    else -> 14.sp
+                },
+            )
+        }
         Text(
             text = label.uppercase(),
             color = labelColor,
@@ -413,6 +484,8 @@ private fun SummaryBlock(
         )
     }
 }
+
+private val SUMMARY_FIGURE = RaginiText.figure(18.sp)
 
 // ── Search ──────────────────────────────────────────────────────────────────
 
@@ -460,7 +533,11 @@ private fun SearchField(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clickable(role = Role.Button, onClick = { onValueChange("") })
+                            .pressable(
+                                onClick = { onValueChange("") },
+                                shape = CircleShape,
+                                role = Role.Button,
+                            )
                             .semantics { contentDescription = "Clear search" },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -475,26 +552,38 @@ private fun SearchField(
 // ── Missing serials ─────────────────────────────────────────────────────────
 
 @Composable
-private fun MissingSerials(missing: List<Long>, label: String) {
-    val outer = Modifier
-        .padding(horizontal = Spacing.lg)
-        .padding(bottom = Spacing.md)
-        .fillMaxWidth()
-    if (missing.isEmpty()) {
-        Row(
-            modifier = outer,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(7.dp).background(RaginiColors.mint, CircleShape))
-            Text(text = "All serials accounted for", style = RaginiText.dim)
-        }
-        return
+private fun MissingSerials(missing: List<Long>, label: String, modifier: Modifier = Modifier) {
+    Morph(
+        target = missing,
+        modifier = modifier
+            .padding(horizontal = Spacing.lg)
+            .padding(bottom = Spacing.md)
+            .fillMaxWidth(),
+        kindOf = { it.isEmpty() },
+    ) { shown ->
+        if (shown.isEmpty()) NoneMissing() else MissingBox(shown, label)
     }
+}
+
+@Composable
+private fun NoneMissing() {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).background(RaginiColors.mint, CircleShape))
+        Text(text = "All serials accounted for", style = RaginiText.dim)
+    }
+}
+
+@Composable
+private fun MissingBox(missing: List<Long>, label: String) {
     val extra = missing.size - MAX_MISSING_SHOWN
     val shape = RoundedCornerShape(Radius.md)
     Column(
-        outer
+        Modifier
+            .fillMaxWidth()
             .background(RaginiColors.badSoft, shape)
             .border(1.dp, RaginiColors.bad, shape)
             .padding(horizontal = Spacing.md, vertical = 10.dp),
@@ -527,10 +616,16 @@ private fun DateStepper(
     today: Long,
     onChange: (Long?) -> Unit,
     onPick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val label = if (day == null) "All dates" else RecordDays.stepperLabel(day, today)
+    val haptics = rememberHaptics()
+    fun label(of: Long?) = if (of == null) "All dates" else RecordDays.stepperLabel(of, today)
+    fun step(to: Long) {
+        haptics.select()
+        onChange(to)
+    }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .padding(horizontal = Spacing.lg)
             .padding(bottom = Spacing.md)
             .fillMaxWidth(),
@@ -555,33 +650,49 @@ private fun DateStepper(
             StepperArrow(
                 glyph = "‹",
                 description = "Previous day",
-                onClick = { onChange(if (day == null) today else RecordDays.plusDays(day, -1)) },
+                onClick = { step(if (day == null) today else RecordDays.plusDays(day, -1)) },
             )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clickable(role = Role.Button, onClick = onPick)
+                    .pressable(onPick, role = Role.Button)
+                    .clipToBounds()
                     .semantics {
                         contentDescription = "Choose a date"
-                        stateDescription = label
+                        stateDescription = label(day)
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = label,
-                    color = if (day == today) RaginiColors.accent else RaginiColors.paper,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                AnimatedContent(
+                    targetState = day,
+                    transitionSpec = {
+                        val from = initialState
+                        val to = targetState
+                        if (from == null || to == null) {
+                            fadeIn(Motion.fade) togetherWith fadeOut(Motion.fade) using null
+                        } else {
+                            Motion.stepIn(to > from) togetherWith Motion.stepOut(to > from) using null
+                        }
+                    },
+                    contentAlignment = Alignment.Center,
+                    label = "day",
+                ) { shown ->
+                    Text(
+                        text = label(shown),
+                        color = if (shown == today) RaginiColors.accent else RaginiColors.paper,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             StepperArrow(
                 glyph = "›",
                 description = "Next day",
                 // Never into the future.
-                onClick = { if (day != null) onChange(minOf(RecordDays.plusDays(day, 1), today)) },
+                onClick = { if (day != null) step(minOf(RecordDays.plusDays(day, 1), today)) },
                 enabled = day != null && day < today,
             )
         }
@@ -599,7 +710,7 @@ private fun StepperArrow(
         modifier = Modifier
             .width(48.dp)
             .fillMaxHeight()
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .pressable(onClick, enabled = enabled, role = Role.Button)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -648,8 +759,9 @@ private fun Filters(
     onPaidStatus: (String) -> Unit,
     reportStatus: String,
     onReportStatus: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(Modifier.padding(horizontal = Spacing.lg).padding(bottom = Spacing.sm)) {
+    Column(modifier.padding(horizontal = Spacing.lg).padding(bottom = Spacing.sm)) {
         HorizontalDivider(
             modifier = Modifier.padding(bottom = Spacing.sm),
             thickness = Dp.Hairline,
@@ -701,10 +813,9 @@ private fun RecordRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
+            .pressable(onClick, shape, pressedScale = Motion.PRESSED_ROW_SCALE)
             .background(RaginiColors.card)
             .border(Dp.Hairline, RaginiColors.border, shape)
-            .clickable(onClick = onClick)
             .padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
@@ -733,25 +844,21 @@ private fun RecordRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Badge(
-                    text = if (due) "Due ${money(record.balance)}" else "Paid",
-                    tone = if (due) Tone.BAD else Tone.GOOD,
-                    dot = true,
-                )
-                when {
-                    record.reportSent -> Badge(text = "Sent", tone = Tone.INFO, dot = true)
-                    record.reportReady -> Badge(text = "Ready", tone = Tone.ACCENT, dot = true)
-                    else -> Badge(text = "Pending", dot = true)
+                Swap(record.balance) { balance ->
+                    Badge(
+                        text = if (balance > 0) "Due ${money(balance)}" else "Paid",
+                        tone = if (balance > 0) Tone.BAD else Tone.GOOD,
+                        dot = true,
+                    )
                 }
+                ReportBadge(sent = record.reportSent, ready = record.reportReady)
             }
         }
         // Limited, so that an odd value can never squeeze out the name.
         Column(Modifier.widthIn(max = 110.dp), horizontalAlignment = Alignment.End) {
             Text(
                 text = money(record.totalCharged - record.discount),
-                color = RaginiColors.paper,
-                fontFamily = RaginiText.serif,
-                fontSize = 17.sp,
+                style = RaginiText.figure(15.sp),
                 textAlign = TextAlign.End,
             )
             Text(
@@ -760,6 +867,29 @@ private fun RecordRow(
                 textAlign = TextAlign.End,
                 modifier = Modifier.padding(top = 2.dp),
             )
+        }
+    }
+}
+
+/** As high and wide as a [RecordRow], for when nothing is known yet. */
+@Composable
+private fun RecordRowSkeleton(modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(Radius.lg)
+    Skeleton(
+        modifier
+            .fillMaxWidth()
+            .background(RaginiColors.card, shape)
+            .border(Dp.Hairline, RaginiColors.border, shape)
+            .padding(14.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            Bone(Modifier.size(46.dp), RoundedCornerShape(Radius.md))
+            Column(Modifier.weight(1f)) {
+                BoneText(140.dp, RaginiText.body.copy(fontSize = 16.sp))
+                BoneText(90.dp, RaginiText.mono, Modifier.padding(top = 2.dp))
+                BoneText(130.dp, RaginiText.body, Modifier.padding(top = Spacing.sm))
+            }
+            BoneText(52.dp, RaginiText.figure(15.sp))
         }
     }
 }
@@ -790,8 +920,7 @@ private fun SerialBlock(record: RecordSummary, due: Boolean) {
         Text(
             text = text,
             color = if (due) RaginiColors.bad else RaginiColors.good,
-            fontFamily = RaginiText.serif,
-            fontSize = fontSize,
+            style = RaginiText.figure(fontSize),
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
             maxLines = 2,

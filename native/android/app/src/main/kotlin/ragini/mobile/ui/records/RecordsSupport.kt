@@ -1,14 +1,11 @@
 package ragini.mobile.ui.records
 
-import androidx.compose.runtime.snapshotFlow
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
-import kotlinx.coroutines.flow.first
 import ragini.core.RecordSummary
 import ragini.core.indianNumber
-import ragini.mobile.ui.common.LoadState
 
 // Helpers shared by the records list and the record screen.
 
@@ -17,12 +14,6 @@ internal fun money(value: Double?): String = "₹" + indianNumber(value ?: 0.0)
 
 /** Null for "" too: the server stores a cleared text field as "". */
 internal fun String?.orDash(): String = if (isNullOrBlank()) "—" else this
-
-/** Reloads and returns when the new value, or an error, is there. */
-internal suspend fun LoadState<*>.refreshAndWait() {
-    refresh()
-    snapshotFlow { refreshing }.first { !it }
-}
 
 /** Days as the records list shows and sends them. A day is its local midnight. */
 internal object RecordDays {

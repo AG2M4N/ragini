@@ -2,7 +2,6 @@ package ragini.mobile.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,15 +23,22 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import ragini.mobile.LocalAppState
+import ragini.mobile.theme.Motion
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
 import ragini.mobile.theme.Spacing
@@ -73,6 +78,7 @@ fun Screen(
                     subtitle = subtitle,
                     rightAccessory = rightAccessory,
                     onMenu = onMenu,
+                    modifier = Modifier.entrance(0),
                 )
             }
             Column(
@@ -85,8 +91,8 @@ fun Screen(
 }
 
 /**
- * Background, system-bar and keyboard insets, and pull-to-refresh. [content]
- * has to scroll for the pull gesture to work.
+ * Background, keyboard insets, the coming in of its sections (see [entrance])
+ * and pull-to-refresh. [content] has to scroll for the pull gesture to work.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,29 +104,49 @@ fun ScreenFrame(
     val modifier = Modifier
         .fillMaxSize()
         .background(RaginiColors.bg)
-        .statusBarsPadding()
         .imePadding()
-    if (onRefresh == null) {
-        Box(modifier) { content() }
-        return
-    }
-    val state = rememberPullToRefreshState()
-    PullToRefreshBox(
-        isRefreshing = refreshing,
-        onRefresh = onRefresh,
-        modifier = modifier,
-        state = state,
-        indicator = {
-            PullToRefreshDefaults.Indicator(
-                state = state,
-                isRefreshing = refreshing,
-                modifier = Modifier.align(Alignment.TopCenter),
-                containerColor = RaginiColors.ink3,
-                color = RaginiColors.accent,
-            )
-        },
-    ) {
-        content()
+    WithEntrance {
+        if (onRefresh == null) {
+            Box(modifier) { content() }
+            return@WithEntrance
+        }
+        // Without a connection, pulling down tries that again. The spinner has
+        // nothing to wait for then, but Material only puts it away after it has
+        // been told to spin.
+        val connection = LocalAppState.current.connection
+        var retrying by remember { mutableStateOf(false) }
+        LaunchedEffect(retrying) {
+            if (retrying) {
+                delay(Motion.ACKNOWLEDGE_MS)
+                retrying = false
+            }
+        }
+        val spinning = refreshing || retrying
+        val state = rememberPullToRefreshState()
+        PullToRefreshBox(
+            isRefreshing = spinning,
+            onRefresh = {
+                if (connection.isReady) {
+                    onRefresh()
+                } else {
+                    connection.retry()
+                    retrying = true
+                }
+            },
+            modifier = modifier,
+            state = state,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = state,
+                    isRefreshing = spinning,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    containerColor = RaginiColors.ink3,
+                    color = RaginiColors.accent,
+                )
+            },
+        ) {
+            content()
+        }
     }
 }
 
@@ -174,10 +200,9 @@ private fun MenuButton(onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .size(36.dp)
-            .clip(shape)
+            .pressable(onClick, shape, role = Role.Button)
             .background(RaginiColors.cardAlt)
             .border(Dp.Hairline, RaginiColors.border2, shape)
-            .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Menu" },
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,

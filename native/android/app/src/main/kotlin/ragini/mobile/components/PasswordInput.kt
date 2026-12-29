@@ -1,8 +1,8 @@
 package ragini.mobile.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
@@ -56,7 +56,7 @@ fun PasswordInput(
                 contentDescription = if (show) "Hide password" else "Show password",
                 tint = if (show) RaginiColors.accent else RaginiColors.paperDim,
                 modifier = Modifier
-                    .clickable(role = Role.Button) { show = !show }
+                    .pressable(onClick = { show = !show }, shape = CircleShape, role = Role.Button)
                     .padding(10.dp)
                     .size(18.dp),
             )

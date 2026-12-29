@@ -1,6 +1,7 @@
 package ragini.mobile.ui.owner
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,12 +31,15 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import ragini.core.AuditEntry
 import ragini.mobile.components.Badge
+import ragini.mobile.components.CardSkeletons
 import ragini.mobile.components.ErrorBox
-import ragini.mobile.components.LoadingRow
 import ragini.mobile.components.ScreenFrame
 import ragini.mobile.components.ScreenHeader
+import ragini.mobile.components.Skeleton
 import ragini.mobile.components.TextLink
 import ragini.mobile.components.Tone
+import ragini.mobile.components.entrance
+import ragini.mobile.components.glide
 import ragini.mobile.currentApi
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
@@ -90,20 +94,32 @@ private fun AuditContent() {
             state = listState,
             contentPadding = PaddingValues(bottom = Spacing.xxl),
         ) {
-            item { ScreenHeader(title = null, crumb = "Every action is recorded") }
-            if (entries.loading) item { LoadingRow() }
+            item(key = "header") {
+                ScreenHeader(
+                    title = null,
+                    crumb = "Every action is recorded",
+                    modifier = Modifier.entrance(0),
+                )
+            }
+            if (entries.loading) {
+                item(key = "skeleton") {
+                    Box(Modifier.glide(this).entrance(1).padding(horizontal = Spacing.lg)) {
+                        Skeleton { CardSkeletons(count = 6) }
+                    }
+                }
+            }
             entries.error?.let { message ->
-                item {
+                item(key = "error") {
                     ErrorBox(
                         message = message,
-                        modifier = Modifier.padding(horizontal = Spacing.lg),
+                        modifier = Modifier.glide(this).padding(horizontal = Spacing.lg),
                         onRetry = entries::refresh,
                     )
                 }
             }
             val list = entries.value.orEmpty()
             if (entries.value?.isEmpty() == true) {
-                item {
+                item(key = "empty") {
                     Text(
                         text = "No entries.",
                         style = RaginiText.dim,
@@ -112,7 +128,9 @@ private fun AuditContent() {
                 }
             }
             itemsIndexed(list, key = { _, entry -> entry.id }) { index, entry ->
-                Column(Modifier.padding(horizontal = Spacing.lg)) {
+                Column(
+                    Modifier.glide(this).entrance(index + 1).padding(horizontal = Spacing.lg),
+                ) {
                     if (index > 0) {
                         HorizontalDivider(thickness = 1.dp, color = RaginiColors.border)
                     }
@@ -121,7 +139,7 @@ private fun AuditContent() {
             }
             val hasOlder = list.size == PAGE_SIZE
             if (hasOlder || page > 0) {
-                item {
+                item(key = "pages") {
                     Row(
                         Modifier
                             .fillMaxWidth()

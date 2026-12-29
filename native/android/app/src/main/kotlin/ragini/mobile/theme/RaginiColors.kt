@@ -60,4 +60,7 @@ object RaginiColors {
     val violet = Color(0xFF8C6BFF)
     val mint = Color(0xFF5FCB8B)
     val rose = Color(0xFFF08BA0)
+
+    /** Lighter rose, readable as text on a block. */
+    val roseText = Color(0xFFFFB3C1)
 }

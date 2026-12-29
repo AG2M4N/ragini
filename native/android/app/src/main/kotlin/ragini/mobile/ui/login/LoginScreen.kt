@@ -1,5 +1,6 @@
 package ragini.mobile.ui.login
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -45,24 +46,35 @@ import ragini.core.userMessage
 import ragini.mobile.LocalAppState
 import ragini.mobile.components.Card
 import ragini.mobile.components.ConfirmModal
-import ragini.mobile.components.ErrorBox
 import ragini.mobile.components.Field
+import ragini.mobile.components.Morph
 import ragini.mobile.components.NoticeBox
 import ragini.mobile.components.PasswordInput
 import ragini.mobile.components.PrimaryButton
+import ragini.mobile.components.Reveal
+import ragini.mobile.components.RevealError
+import ragini.mobile.components.RevealValue
 import ragini.mobile.components.TextInput
 import ragini.mobile.components.TextLink
+import ragini.mobile.components.WhileOpen
+import ragini.mobile.components.WithEntrance
+import ragini.mobile.components.entrance
+import ragini.mobile.components.rememberHaptics
 import ragini.mobile.connection.ConnectionState
+import ragini.mobile.theme.Motion
+import ragini.mobile.theme.Radius
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
-import ragini.mobile.theme.Radius
 import ragini.mobile.theme.Spacing
 import ragini.mobile.ui.connection.ConnectionDetails
 import ragini.mobile.ui.connection.ConnectionModePicker
 import ragini.mobile.ui.connection.ConnectionStatus
 
 @Composable
-fun LoginScreen() {
+fun LoginScreen() = WithEntrance { LoginContent() }
+
+@Composable
+private fun LoginContent() {
     val app = LocalAppState.current
     val scope = rememberCoroutineScope()
     val connection by app.connection.state.collectAsStateWithLifecycle()
@@ -76,6 +88,9 @@ fun LoginScreen() {
     var conflict by remember { mutableStateOf(false) }
     var recoveryConfigured by remember { mutableStateOf(false) }
     var showForgot by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    // How far the form is off its place, as a share of the furthest it goes.
+    val shake = remember { Animatable(0f) }
     val canSubmit = connected && !busy && username.isNotEmpty() && password.isNotEmpty()
 
     // "Forgot password?" only appears when the owner has set it up.
@@ -97,6 +112,7 @@ fun LoginScreen() {
         scope.launch {
             try {
                 app.login(username, password, force)
+                haptics.success()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -106,6 +122,11 @@ fun LoginScreen() {
                     e is ApiException && e.message == "Invalid credentials" ->
                         error = "Incorrect username or password"
                     else -> error = "Sign in failed: ${e.userMessage()}"
+                }
+                if (!conflict) {
+                    haptics.failure()
+                    // Its own coroutine: the form can be used again meanwhile.
+                    scope.launch { shake.animateTo(0f, Motion.shake) }
                 }
             } finally {
                 busy = false
@@ -122,13 +143,17 @@ fun LoginScreen() {
             .padding(Spacing.lg),
         verticalArrangement = Arrangement.Center,
     ) {
-        Brand(Modifier.padding(bottom = Spacing.xl))
+        Brand(Modifier.entrance(0).padding(bottom = Spacing.xl))
 
-        if (!connected) {
-            Card(Modifier.padding(bottom = Spacing.md)) { ConnectionStatus() }
+        Reveal(!connected) {
+            Card(Modifier.entrance(1).padding(bottom = Spacing.md)) { ConnectionStatus() }
         }
 
-        Card {
+        Card(
+            Modifier
+                .entrance(2)
+                .graphicsLayer { translationX = shake.value * Motion.shakeDistance.toPx() },
+        ) {
             Text(text = "SIGN IN", style = RaginiText.label)
             Text(
                 text = "Welcome back.",
@@ -141,7 +166,7 @@ fun LoginScreen() {
                 fontSize = 13.sp,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            notice?.let { NoticeBox(it, Modifier.padding(top = Spacing.md)) }
+            RevealValue(notice) { NoticeBox(it, Modifier.padding(top = Spacing.md)) }
 
             Field("Username", Modifier.padding(top = Spacing.md)) {
                 TextInput(
@@ -165,7 +190,7 @@ fun LoginScreen() {
                     keyboardActions = KeyboardActions(onGo = { signIn(force = false) }),
                 )
             }
-            error?.let { ErrorBox(it, Modifier.padding(top = Spacing.md)) }
+            RevealError(error, Modifier.padding(top = Spacing.md))
 
             PrimaryButton(
                 text = "Sign in",
@@ -174,18 +199,16 @@ fun LoginScreen() {
                 busy = busy,
                 modifier = Modifier.padding(top = Spacing.lg).fillMaxWidth(),
             )
-            if (recoveryConfigured) {
+            Reveal(recoveryConfigured, Modifier.align(Alignment.CenterHorizontally)) {
                 TextLink(
                     text = "Forgot password?",
                     onClick = { showForgot = true },
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = Spacing.xs),
+                    modifier = Modifier.padding(top = Spacing.xs),
                 )
             }
         }
 
-        ConnectionFooter(connection, Modifier.padding(top = Spacing.xl))
+        ConnectionFooter(connection, Modifier.entrance(3).padding(top = Spacing.xl))
     }
 
     ConfirmModal(
@@ -197,11 +220,13 @@ fun LoginScreen() {
         onConfirm = { signIn(force = true) },
         onClose = { conflict = false },
     )
-    ForgotPasswordModal(
-        visible = showForgot,
-        initialUsername = username,
-        onClose = { showForgot = false },
-    )
+    WhileOpen(showForgot) { visible ->
+        ForgotPasswordModal(
+            visible = visible,
+            initialUsername = username,
+            onClose = { showForgot = false },
+        )
+    }
 }
 
 @Composable
@@ -245,25 +270,31 @@ private fun ConnectionFooter(state: ConnectionState, modifier: Modifier = Modifi
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (state is ConnectionState.Ready) {
-            Text(text = "Connected · ${state.route.label}", style = RaginiText.mute)
-            Text(
-                text = connection.serverAddress(state.route),
-                style = RaginiText.mono.copy(fontSize = 11.sp),
-                color = RaginiColors.paperMute,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        } else {
-            Text(text = "Not connected", style = RaginiText.mute)
+        Morph((state as? ConnectionState.Ready)?.route) { route ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (route != null) {
+                    Text(text = "Connected · ${route.label}", style = RaginiText.mute)
+                    Text(
+                        text = connection.serverAddress(route),
+                        style = RaginiText.mono.copy(fontSize = 11.sp),
+                        color = RaginiColors.paperMute,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                } else {
+                    Text(text = "Not connected", style = RaginiText.mute)
+                }
+            }
         }
         TextLink(
             text = if (showOptions) "Hide connection options" else "Change connection",
             onClick = { showOptions = !showOptions },
         )
-        if (showOptions) {
-            ConnectionModePicker()
-            ConnectionDetails(Modifier.padding(top = Spacing.sm))
+        Reveal(showOptions) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                ConnectionModePicker()
+                ConnectionDetails(Modifier.padding(top = Spacing.sm))
+            }
         }
     }
 }

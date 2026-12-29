@@ -2,9 +2,6 @@ package ragini.mobile
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKeys
 import ragini.core.RaginiJson
 import ragini.core.TokenStore
 import ragini.core.User
@@ -15,7 +12,8 @@ import ragini.core.User
  * that, reads come from memory.
  */
 class EncryptedTokenStore(context: Context) : TokenStore {
-    private val prefs: SharedPreferences = openOrReset(context.applicationContext)
+    private val prefs: SharedPreferences =
+        openEncryptedPrefs(context.applicationContext, FILE, probe = KEY_ACCESS)
 
     @Volatile
     override var accessToken: String? = prefs.getString(KEY_ACCESS, null)
@@ -73,31 +71,5 @@ class EncryptedTokenStore(context: Context) : TokenStore {
         const val KEY_ACCESS = "ragini_access_token"
         const val KEY_REFRESH = "ragini_refresh_token"
         const val KEY_USER = "ragini_user"
-
-        /**
-         * Some phones lose or corrupt the Keystore key, after which the file
-         * can never be read again. Starting over only costs a sign-in, whereas
-         * failing here would stop the app from opening.
-         */
-        fun openOrReset(context: Context): SharedPreferences = try {
-            open(context)
-        } catch (e: Exception) {
-            Log.w("Ragini", "Stored session is unreadable; starting over", e)
-            context.deleteSharedPreferences(FILE)
-            open(context)
-        }
-
-        fun open(context: Context): SharedPreferences {
-            val prefs = EncryptedSharedPreferences.create(
-                FILE,
-                MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC),
-                context,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-            // Decrypts a value now, so that a bad key shows up here.
-            prefs.getString(KEY_ACCESS, null)
-            return prefs
-        }
     }
 }

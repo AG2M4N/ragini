@@ -1,20 +1,12 @@
 package ragini.mobile.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,9 +16,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ragini.mobile.navigation.LocalNavigator
 import ragini.mobile.navigation.Routes
+import ragini.mobile.theme.Motion
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
-import ragini.mobile.theme.Radius
 import ragini.mobile.theme.Spacing
 
 private class OwnerMenuItem(
@@ -45,47 +37,31 @@ private val ITEMS = listOf(
 )
 
 /** The owner-only sections, in a sheet from the bottom. Show it to owners only. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OwnerMenu(visible: Boolean, onClose: () -> Unit) {
-    if (!visible) return
     val navigator = LocalNavigator.current
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = Radius.lg, topEnd = Radius.lg),
-        containerColor = RaginiColors.card,
-        contentColor = RaginiColors.paper,
-        scrimColor = RaginiColors.scrim,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = RaginiColors.border2) },
-    ) {
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.xl),
-        ) {
-            Text(text = "Owner tools", style = RaginiText.h1.copy(fontSize = 22.sp))
-            Text(
-                text = "Administrative settings — only owners see this menu.",
-                color = RaginiColors.paperDim,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(top = 2.dp, bottom = Spacing.lg),
-            )
-            ITEMS.forEachIndexed { index, item ->
-                if (index > 0) {
-                    HorizontalDivider(thickness = Dp.Hairline, color = RaginiColors.border)
-                }
-                OwnerMenuRow(item) {
-                    onClose()
-                    navigator.open(item.route)
-                }
+    Sheet(visible = visible, onClose = onClose) {
+        Text(text = "Owner tools", style = RaginiText.h1.copy(fontSize = 22.sp))
+        Text(
+            text = "Administrative settings — only owners see this menu.",
+            color = RaginiColors.paperDim,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(top = 2.dp, bottom = Spacing.lg),
+        )
+        ITEMS.forEachIndexed { index, item ->
+            if (index > 0) {
+                HorizontalDivider(thickness = Dp.Hairline, color = RaginiColors.border)
             }
-            GhostButton(
-                text = "Close",
-                onClick = onClose,
-                modifier = Modifier.fillMaxWidth().padding(top = Spacing.lg),
-            )
+            OwnerMenuRow(item) {
+                onClose()
+                navigator.open(item.route)
+            }
         }
+        GhostButton(
+            text = "Close",
+            onClick = onClose,
+            modifier = Modifier.fillMaxWidth().padding(top = Spacing.lg),
+        )
     }
 }
 
@@ -94,7 +70,7 @@ private fun OwnerMenuRow(item: OwnerMenuItem, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .pressable(onClick, pressedScale = Motion.PRESSED_ROW_SCALE)
             .padding(horizontal = Spacing.sm, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -2,7 +2,6 @@ package ragini.mobile.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,14 +13,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ragini.core.indianNumber
+import ragini.mobile.theme.Motion
+import ragini.mobile.theme.Radius
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
-import ragini.mobile.theme.Radius
 
 /** A count of things to do, leading to where they are done. */
 @Composable
@@ -37,17 +36,16 @@ fun ActionCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
+            .pressable(onClick, shape, pressedScale = Motion.PRESSED_ROW_SCALE)
             .background(RaginiColors.card)
             .border(Dp.Hairline, RaginiColors.border, shape)
-            .clickable(onClick = onClick)
             .padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = indianNumber(count),
-            style = RaginiText.h1.copy(fontSize = 30.sp, letterSpacing = (-0.6).sp),
+            style = RaginiText.figure(26.sp),
             color = if (alert) RaginiColors.accent else RaginiColors.paper,
             modifier = Modifier.widthIn(min = 48.dp),
         )

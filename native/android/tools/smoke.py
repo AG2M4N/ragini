@@ -3,6 +3,10 @@
 server (native/testserver) and walks the main screens, saving a screenshot of
 each. Used by the "Native · smoke test" workflow.
 
+After that it starts the app once more without any network, and checks that Home
+is there at once with the last known figures and no patient's name, and that it
+catches up by itself when the network is back.
+
 It proves the app starts, talks to a server and draws its screens; it is not a
 substitute for trying the app on a phone.
 
@@ -149,5 +153,109 @@ shot("account")
 adb("shell", "input", "swipe", "500", "1600", "500", "500", "400")
 time.sleep(1)
 shot("account-lower")
+
+
+# ── Without a network ───────────────────────────────────────────────────────
+
+# What the connection bar says while there is no way to the server.
+BAR_TEXTS = {
+    "Connecting to the clinic…",
+    "Not connected",
+    "This phone needs a Tailscale sign-in",
+    "Waiting for approval in Tailscale",
+}
+
+
+def airplane_mode(on):
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable" if on else "disable")
+    state = adb("shell", "cmd", "connectivity", "airplane-mode").strip()
+    if state != ("enabled" if on else "disabled"):
+        fail(f"airplane mode could not be switched {'on' if on else 'off'}: {state!r}")
+
+
+def no_patients():
+    """Fails when anything on screen names a patient of the test server."""
+    names = {r["patient_name"] for r in info["records"]} | {"TESTPATIENT"}
+    for text, _, _ in nodes():
+        if any(name in text for name in names):
+            fail(f"a patient's name is shown without a connection: {text!r}")
+
+
+def swipe(y1, y2):
+    adb("shell", "input", "swipe", "500", str(y1), "500", str(y2), "500")
+    time.sleep(1)
+
+
+airplane_mode(True)
+try:
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/ragini.mobile.MainActivity")
+    wait_for(lambda t: t == "Average per day", "the last known revenue", timeout=15)
+    wait_for(lambda t: t.startswith("Numbers from "), "the time of the figures", timeout=10)
+    wait_for(lambda t: t in BAR_TEXTS, "the connection bar", timeout=10)
+    if not any(re.match(r"₹[\d,]*[1-9]", t) for t, _, _ in nodes()):
+        fail("Home shows no amounts without a connection")
+    no_patients()
+    shot("offline-start")
+
+    # Down to the end of the page and back: complete, but without any names.
+    seen = set()
+    for _ in range(5):
+        seen |= {t.lower() for t, _, _ in nodes()}
+        no_patients()
+        swipe(1700, 600)
+    for text in ("total records", "needs attention", "recent activity"):
+        if text not in seen | {t.lower() for t, _, _ in nodes()}:
+            fail(f'"{text}" is missing from Home without a connection')
+    no_patients()
+    shot("offline-lower")
+    for _ in range(7):
+        swipe(700, 1800)
+finally:
+    airplane_mode(False)
+
+wait_for(lambda t: t == "Server online", "the figures of the server", timeout=60)
+time.sleep(2)  # let the connection bar leave
+shot("back-online")
+
+
+# ── On film ─────────────────────────────────────────────────────────────────
+
+def film():
+    """The walk above runs with animations off. This records a short one with
+    them on, to look at; it checks nothing, so it cannot fail the test."""
+    for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+        adb("shell", "settings", "put", "global", scale, "1")
+    # Both are looked up now: finding them later would wait for the animations.
+    tabs = {t: c for t, _, c in nodes() if t in ("Home", "Records", "Reports", "Account")}
+    adb("shell", "am", "force-stop", PACKAGE)
+    camera = subprocess.Popen(["adb", "shell", "screenrecord", "--time-limit", "40", "--size", "540x1200",
+                               "/sdcard/motion.mp4"])
+    time.sleep(2)
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/ragini.mobile.MainActivity")
+    time.sleep(7)
+    week = [c for t, _, c in nodes() if t == "Previous week"]
+    if week:
+        tap(week[0])
+        time.sleep(2)
+    tap(tabs["Records"])
+    time.sleep(4)
+    rows = [c for t, _, c in nodes() if "TESTPATIENT" in t]
+    if rows:
+        tap(rows[0])
+        time.sleep(3)
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(2)
+    tap(tabs["Account"])
+    time.sleep(2)
+    tap(tabs["Home"])
+    camera.wait(timeout=60)
+    adb("pull", "/sdcard/motion.mp4", str(shots_dir / "motion.mp4"))
+
+
+try:
+    film()
+except Exception as e:  # noqa: BLE001 — see above
+    print(f"The film could not be made: {e!r}")
 
 print("SMOKE TEST PASSED")

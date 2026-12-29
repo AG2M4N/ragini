@@ -1,6 +1,7 @@
 package ragini.mobile.navigation
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 
@@ -49,6 +50,14 @@ class Navigator(private val controller: NavHostController) {
 
     fun back() {
         controller.popBackStack()
+    }
+
+    /**
+     * Goes back from [screen], unless that is already happening: it can still
+     * be tapped while it slides away.
+     */
+    fun leave(screen: NavBackStackEntry) {
+        if (controller.currentBackStackEntry?.id == screen.id) controller.popBackStack()
     }
 }
 

@@ -30,7 +30,7 @@ fun KVRow(
     KVRow(k = k, modifier = modifier, total = total) {
         Text(
             text = v,
-            style = if (total) RaginiText.h2 else TextStyle(fontSize = 13.sp),
+            style = if (total) RaginiText.figure(17.sp) else TextStyle(fontSize = 13.sp),
             color = if (tone == Tone.NEUTRAL) RaginiColors.paper else tone.foreground,
             textAlign = TextAlign.End,
         )

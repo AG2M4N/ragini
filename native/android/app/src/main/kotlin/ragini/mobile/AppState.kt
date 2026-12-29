@@ -13,9 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -23,30 +23,31 @@ import ragini.core.ApiClient
 import ragini.core.Endpoints
 import ragini.core.Session
 import ragini.core.User
+import ragini.mobile.components.rememberLast
 import ragini.mobile.connection.ConnectionManager
-import ragini.mobile.connection.ConnectionState
 import ragini.mobile.connection.TailnetNode
 
 /** Which of the app's top-level screens to show. */
 enum class RootPhase {
     /** Reading the stored session. */
     LOADING,
-
-    /** No way to the server yet; may need the user's help. */
-    CONNECTING,
     LOGIN,
+
+    /** Signed in, whatever the connection is doing: requests wait for it. */
     MAIN,
 }
 
 /**
- * Owns what outlives any one screen: the session and the connection. In a
- * composable, use [currentApi] and [currentUser], or `LocalAppState.current`
- * for the rest.
+ * Owns what outlives any one screen: the session, the connection and the last
+ * known data. In a composable, use [currentApi] and [currentUser], or
+ * `LocalAppState.current` for the rest.
  */
 class AppState(application: Application) : AndroidViewModel(application) {
     private val http = ApiClient.defaultHttpClient()
 
     val connection = ConnectionManager(application, http, TailnetNode(application), viewModelScope)
+
+    val snapshots = Snapshots(viewModelScope)
 
     // Null until the encrypted store has been read.
     private val loadedSession = MutableStateFlow<Session?>(null)
@@ -62,30 +63,20 @@ class AppState(application: Application) : AndroidViewModel(application) {
     /** Why the user is back at the login screen, when they did not sign out. */
     val signedOutNotice: StateFlow<String?> = mutableNotice.asStateFlow()
 
-    private var connected = false
-
     @OptIn(ExperimentalCoroutinesApi::class)
-    val phase: StateFlow<RootPhase> = combine(
-        loadedSession.filterNotNull().flatMapLatest { it.user },
-        connection.state,
-    ) { user, state ->
-        // Once connected, short interruptions do not take the screen away.
-        connected = state is ConnectionState.Ready ||
-            (connected && state is ConnectionState.Connecting)
-        when {
-            // The login screen shows the connection's progress itself.
-            user == null -> RootPhase.LOGIN
-            connected -> RootPhase.MAIN
-            else -> RootPhase.CONNECTING
-        }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, RootPhase.LOADING)
+    val phase: StateFlow<RootPhase> = loadedSession
+        .filterNotNull()
+        .flatMapLatest { it.user }
+        .map { user -> if (user == null) RootPhase.LOGIN else RootPhase.MAIN }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RootPhase.LOADING)
 
     init {
         viewModelScope.launch {
-            loadedSession.value = withContext(Dispatchers.IO) {
+            // One after the other: both may have to create the same key.
+            val session = withContext(Dispatchers.IO) {
                 Session(
                     tokens = EncryptedTokenStore(application),
-                    baseUrl = { connection.baseUrl },
+                    baseUrl = connection::baseUrl,
                     http = http,
                     onExpired = {
                         mutableNotice.value = "You were signed out: the session ended, " +
@@ -93,7 +84,13 @@ class AppState(application: Application) : AndroidViewModel(application) {
                     },
                 )
             }
-            connection.start()
+            val figures = withContext(Dispatchers.IO) { FigureStore(application) }
+            val saved = withContext(Dispatchers.IO) { figures.read() }
+            // Before the first screen, so that it has them from the start.
+            snapshots.restore(figures, saved, session.user.value?.id)
+            loadedSession.value = session
+            // Nothing is kept once the session has ended, however it ended.
+            session.user.collect { snapshots.belongTo(it?.id) }
         }
     }
 
@@ -119,9 +116,12 @@ val LocalAppState = staticCompositionLocalOf<AppState> { error("No AppState prov
 @Composable
 fun currentApi(): Endpoints = LocalAppState.current.api
 
-/** The signed-in user. Null only for a moment while signing out. */
+/**
+ * The signed-in user. While signing out, still the one who was, because the
+ * screen is seen fading away.
+ */
 @Composable
 fun currentUser(): User? {
     val user by LocalAppState.current.session.user.collectAsStateWithLifecycle()
-    return user
+    return rememberLast(user)
 }

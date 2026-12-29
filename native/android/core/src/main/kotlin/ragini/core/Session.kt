@@ -10,13 +10,14 @@ import okhttp3.OkHttpClient
 /**
  * Who is signed in, and the API client that acts for them.
  *
+ * @param baseUrl see [ApiClient]; usually [ServerAddress.await].
  * @param onExpired called when the server stops accepting this session: it ran
  *   out, or the account was signed in on another device. [user] is already
  *   null by then. May be called on any thread.
  */
 class Session(
     private val tokens: TokenStore,
-    baseUrl: () -> String,
+    baseUrl: suspend (isRead: Boolean) -> String,
     http: OkHttpClient = ApiClient.defaultHttpClient(),
     onExpired: () -> Unit = {},
 ) {

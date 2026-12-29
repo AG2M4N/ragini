@@ -20,15 +20,17 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * Every call throws [ApiException] when the server answers with an error and
  * [IOException] when it cannot be reached.
  *
- * @param baseUrl read for every request, because the address changes while the
- *   app runs (clinic Wi-Fi, or the embedded Tailscale forwarder).
+ * @param baseUrl asked for every request, because the address changes while the
+ *   app runs (clinic Wi-Fi, or the embedded Tailscale forwarder). It may wait
+ *   until there is one, or throw [NotConnectedException]; `isRead` is true for
+ *   a GET. See [ServerAddress].
  * @param onAuthExpired called once the tokens are no longer accepted and have
  *   been cleared. May be called on any thread.
  */
 class ApiClient(
     private val http: OkHttpClient,
     private val tokens: TokenStore,
-    private val baseUrl: () -> String,
+    private val baseUrl: suspend (isRead: Boolean) -> String,
     private val onAuthExpired: () -> Unit,
 ) {
     private val refreshLock = Mutex()
@@ -83,14 +85,18 @@ class ApiClient(
         authenticated: Boolean,
         accept: String,
     ): HttpResult {
+        val isRead = method == "GET"
+        var base = baseUrl(isRead)
+        // Read after the wait for an address, during which it may have changed.
         val token = if (authenticated) tokens.accessToken else null
-        var result = http.fetch(request(method, path, json, token, accept))
+        var result = http.fetch(request(base, method, path, json, token, accept))
 
         if (result.status == 401 && authenticated && tokens.refreshToken != null) {
             val fresh = refreshAccessToken(rejected = token)
             // When the refresh fails, the original 401 is reported below.
             if (fresh != null) {
-                result = http.fetch(request(method, path, json, fresh, accept))
+                base = baseUrl(isRead)
+                result = http.fetch(request(base, method, path, json, fresh, accept))
             }
         }
         if (!result.isSuccess) throw apiException(result.status, result.text)
@@ -98,6 +104,7 @@ class ApiClient(
     }
 
     private fun request(
+        base: String,
         method: String,
         path: String,
         json: String?,
@@ -110,7 +117,7 @@ class ApiClient(
             else -> ByteArray(0).toRequestBody(null)
         }
         val builder = try {
-            Request.Builder().url(baseUrl().trimEnd('/') + path)
+            Request.Builder().url(base.trimEnd('/') + path)
         } catch (e: IllegalArgumentException) {
             throw IOException("The server address is not valid.", e)
         }
@@ -127,11 +134,13 @@ class ApiClient(
         val current = tokens.accessToken
         if (current != null && current != rejected) return@withLock current // already refreshed
         val refreshToken = tokens.refreshToken ?: return@withLock null
+        // Outside the try: having no connection is no reason to sign out.
+        val base = baseUrl(false)
 
         val fresh = try {
             val body = RaginiJson.encodeToString(RefreshRequest(refreshToken))
             val result = http.fetch(
-                request("POST", "/auth/refresh", body, null, "application/json"),
+                request(base, "POST", "/auth/refresh", body, null, "application/json"),
             )
             if (result.isSuccess) {
                 RaginiJson.decodeFromString(RefreshResponse.serializer(), result.text).accessToken

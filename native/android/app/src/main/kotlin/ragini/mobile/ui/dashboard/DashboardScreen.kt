@@ -1,7 +1,6 @@
 package ragini.mobile.ui.dashboard
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,209 +36,277 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToLong
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Date
+import ragini.core.DayDues
 import ragini.core.RecordSummary
 import ragini.core.RecordsQuery
 import ragini.core.RevenuePoint
 import ragini.core.Stats
+import ragini.core.UserRole
+import ragini.core.duesByDay
 import ragini.core.indianNumber
-import ragini.core.isoDate
 import ragini.core.relativeTime
 import ragini.mobile.LocalAppState
+import ragini.mobile.Snapshots
+import ragini.mobile.components.AnimatedRows
 import ragini.mobile.components.Avatar
-import ragini.mobile.components.Badge
+import ragini.mobile.components.BoneCircle
+import ragini.mobile.components.BoneText
 import ragini.mobile.components.Card
 import ragini.mobile.components.ErrorBox
+import ragini.mobile.components.Loaded
+import ragini.mobile.components.LocalLoading
 import ragini.mobile.components.OwnerMenu
+import ragini.mobile.components.ReportBadge
+import ragini.mobile.components.RevealError
 import ragini.mobile.components.Screen
 import ragini.mobile.components.StatTile
+import ragini.mobile.components.Swap
 import ragini.mobile.components.Tone
+import ragini.mobile.components.entrance
+import ragini.mobile.components.pressable
+import ragini.mobile.components.rememberHaptics
+import ragini.mobile.connection.ConnectionState
 import ragini.mobile.currentApi
 import ragini.mobile.currentUser
 import ragini.mobile.navigation.LocalNavigator
 import ragini.mobile.navigation.Tab
+import ragini.mobile.theme.Motion
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
 import ragini.mobile.theme.Spacing
 import ragini.mobile.ui.common.LoadState
 import ragini.mobile.ui.common.rememberLoad
+import ragini.mobile.ui.common.rememberToday
+import ragini.mobile.ui.records.money
 
 private const val REFRESH_MS = 30_000L
+
+/** How many recent records are listed, and stood in for while they load. */
+private const val RECENT = 8
 
 /**
  * The home tab. Revenue, the month's figures and recent activity are for owners
  * only; staff see today's dues and record count, and what needs attention.
+ *
+ * It shows the last known figures at once, also right after the app was started
+ * and without a connection, and says from when they are.
  */
 @Composable
 fun DashboardScreen() {
     val api = currentApi()
     val user = currentUser()
-    val isOwner = LocalAppState.current.session.isOwner
+    val isOwner = user?.role == UserRole.OWNER
+    val haptics = rememberHaptics()
     var showMenu by remember { mutableStateOf(false) }
 
-    val stats = rememberLoad("stats", refreshEveryMs = REFRESH_MS) { api.stats.get() }
+    val stats = rememberLoad(Snapshots.STATS, refreshEveryMs = REFRESH_MS) { api.stats.get() }
     val recent = rememberLoad("records/recent", refreshEveryMs = REFRESH_MS, enabled = isOwner) {
-        api.records.list(RecordsQuery(limit = 8))
+        api.records.list(RecordsQuery(limit = RECENT)).records
     }
-    // The unpaid records are few enough to total per day and month here.
-    val due = rememberLoad("records/due-all", refreshEveryMs = REFRESH_MS) {
-        api.records.list(RecordsQuery(paidStatus = "due", limit = 500))
+    // The unpaid records are few enough to total per day here. Only the totals
+    // are kept: they go to disk, where no patient details may be.
+    val dues = rememberLoad(Snapshots.DUES, refreshEveryMs = REFRESH_MS) {
+        duesByDay(api.records.list(RecordsQuery(paidStatus = "due", limit = 500)).records)
     }
     fun refresh() {
         stats.refresh()
         recent.refresh()
-        due.refresh()
+        dues.refresh()
     }
 
-    val series = stats.value?.revenueSeries.orEmpty()
-    val dueRecords = due.value?.records.orEmpty()
+    val today = rememberToday()
+    val series = stats.value?.revenueSeries
+    val latest = series.orEmpty().lastIndex
 
     // Null means the latest: today, and the last days of the series.
     var selectedIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var windowStart by rememberSaveable { mutableStateOf<Int?>(null) }
-    val today = series.lastIndex
-    val selected = if (series.isEmpty()) -1 else (selectedIndex ?: today).coerceIn(0, today)
-    val lastStart = (series.size - CANDLE_WINDOW).coerceAtLeast(0)
+    val selected = if (latest < 0) -1 else (selectedIndex ?: latest).coerceIn(0, latest)
+    val lastStart = (latest + 1 - WEEK).coerceAtLeast(0)
     val start = (windowStart ?: lastStart).coerceIn(0, lastStart)
-    val point = series.getOrNull(selected)
-    val isToday = selected == today
+    val point = series?.getOrNull(selected)
+    // The last day there are figures for need not be today: they may be old.
+    val isToday = point?.date == today
+    val endsToday = series?.lastOrNull()?.date == today
 
-    // The window only scrolls when the selected day would be outside it.
     fun select(index: Int) {
-        val next = index.coerceIn(0, today)
-        selectedIndex = if (next == today) null else next
-        if (next < start) {
-            windowStart = next
-        } else if (next > start + CANDLE_WINDOW - 1) {
-            windowStart = next - CANDLE_WINDOW + 1
-        }
+        if (index != selected) haptics.select()
+        selectedIndex = index.takeIf { it != latest }
     }
 
-    Screen(
-        crumb = todayLabel(),
-        title = "Hello, ${firstName(user?.fullName).ifEmpty { user?.username.orEmpty() }}.",
-        refreshing = stats.refreshing || recent.refreshing || due.refreshing,
-        onRefresh = ::refresh,
-        onMenu = if (isOwner) ({ showMenu = true }) else null,
-    ) {
-        ServerStatus(stats)
-        (stats.error ?: due.error)?.let { ErrorBox(it, onRetry = ::refresh) }
+    /** Shows the week before or after; the same day of it stays selected. */
+    fun page(step: Int) {
+        val next = (start + step * WEEK).coerceIn(0, lastStart)
+        if (next == start) return
+        select(selected + next - start)
+        windowStart = next.takeIf { it != lastStart }
+    }
 
-        if (isOwner) {
-            RevenueHero(
-                series = series,
-                start = start,
-                selected = selected,
-                isToday = isToday,
-                onSelect = ::select,
-                onToday = {
-                    selectedIndex = null
-                    windowStart = null
-                },
-            )
-            RevenueTrend(series, selected)
-        }
+    CompositionLocalProvider(LocalLoading provides !(stats.failed || dues.failed)) {
+        Screen(
+            crumb = remember(today) { todayLabel() },
+            title = "Hello, ${firstName(user?.fullName).ifEmpty { user?.username.orEmpty() }}.",
+            refreshing = stats.refreshing || recent.refreshing || dues.refreshing,
+            onRefresh = ::refresh,
+            onMenu = if (isOwner) ({ showMenu = true }) else null,
+        ) {
+            Column(Modifier.entrance(1)) {
+                ServerStatus(stats, today)
+                RevealError(
+                    message = stats.error ?: dues.error,
+                    modifier = Modifier.padding(top = Spacing.md),
+                    onRetry = ::refresh,
+                )
+            }
 
-        // These follow the selected candle.
-        val dayDue = if (point == null) {
-            emptyList()
-        } else {
-            dueRecords.filter { isoDate(it.date) == point.date }
-        }
-        val dayDueTotal = dayDue.sumOf { it.balance }
-        val dayName = if (isToday) "today" else "that day"
-        TileRow {
-            Tile(
-                label = "Outstanding",
-                value = rupeeSign(dayDueTotal),
-                hint = "$dayName · ${countOf(dayDue.size)}",
-                tone = if (dayDueTotal > 0) Tone.BAD else Tone.GOOD,
-            )
-            Tile(
-                label = "Total records",
-                value = indianNumber(point?.bookings ?: 0),
-                hint = dayName,
-            )
-        }
+            if (isOwner) {
+                RevenueHero(
+                    series = series,
+                    start = start,
+                    selected = selected,
+                    isToday = isToday,
+                    endsToday = endsToday,
+                    onSelect = ::select,
+                    onPage = ::page,
+                    onLatest = {
+                        haptics.select()
+                        selectedIndex = null
+                        windowStart = null
+                    },
+                    modifier = Modifier.entrance(2),
+                )
+                RevenueTrend(series, selected, Modifier.entrance(3))
+            }
 
-        if (isOwner) {
-            MonthStats(series, dueRecords, discounts = stats.value?.totalDiscount)
-            stats.value?.let { DuesByAge(it) }
+            // These follow the selected day.
+            val dayDue = dues.value?.takeIf { series != null }?.let { known ->
+                known.firstOrNull { it.date == point?.date } ?: DayDues("", 0.0, 0)
+            }
+            val dayName = if (isToday) "today" else "that day"
+            TileRow(Modifier.entrance(4)) {
+                Tile(
+                    label = "Outstanding",
+                    value = dayDue?.amount,
+                    format = ::rupeeSign,
+                    hint = "$dayName · ${countOf(dayDue?.count ?: 0)}",
+                    tone = if ((dayDue?.amount ?: 0.0) > 0) Tone.BAD else Tone.GOOD,
+                )
+                Tile(
+                    label = "Total records",
+                    value = series?.let { point?.bookings?.toDouble() ?: 0.0 },
+                    format = ::indianNumber,
+                    hint = dayName,
+                )
+            }
+
+            if (isOwner) {
+                // Old figures are those of the month they were fetched in.
+                val month by remember(stats) {
+                    derivedStateOf {
+                        if (stats.value == null) isoMonth() else isoMonth(Date(stats.fetchedAt))
+                    }
+                }
+                MonthStats(
+                    title = if (today.startsWith(month)) "this month" else monthName(month),
+                    month = month,
+                    series = series,
+                    dues = dues.value,
+                    discounts = stats.value?.totalDiscount,
+                    modifier = Modifier.entrance(5),
+                )
+                DuesByAge(stats.value, Modifier.entrance(6))
+            }
+            NeedsAttention(stats.value, Modifier.entrance(7))
+            if (isOwner) {
+                RecentActivity(recent, onRetry = recent::refresh, modifier = Modifier.entrance(8))
+            }
         }
-        NeedsAttention(stats.value)
-        if (isOwner) RecentActivity(recent.value?.records, recent.error, recent::refresh)
     }
 
     if (isOwner) OwnerMenu(visible = showMenu, onClose = { showMenu = false })
 }
 
-/** Whether the server answered the last request for the figures. */
+/** Whether the figures below are the server's latest, or from when they are. */
 @Composable
-private fun ServerStatus(stats: LoadState<Stats>) {
-    val (color, text) = when {
-        stats.loading -> RaginiColors.paperMute to "Checking server…"
-        stats.error != null -> RaginiColors.bad to "Server offline"
-        else -> RaginiColors.good to "Server online"
+private fun ServerStatus(stats: LoadState<Stats>, today: String) {
+    val connection by LocalAppState.current.connection.state.collectAsStateWithLifecycle()
+    val connected = connection is ConnectionState.Ready
+    val status = when {
+        connected && stats.failed -> RaginiColors.bad to "Server offline"
+        stats.value == null -> RaginiColors.paperMute to "Checking server…"
+        connected && stats.fresh -> RaginiColors.good to "Server online"
+        else ->
+            RaginiColors.paperMute to "Numbers from ${fetchedLabel(stats.fetchedAt, today)}"
     }
-    Row(
-        modifier = Modifier.padding(bottom = Spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(8.dp).background(color, CircleShape))
-        Text(text = text, style = RaginiText.dim)
+    Swap(status) { (color, text) ->
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(8.dp).background(color, CircleShape))
+            Text(text = text, style = RaginiText.dim)
+        }
     }
 }
 
+/** @param series null while it is not known, like [dues] and [discounts]. */
 @Composable
 private fun MonthStats(
-    series: List<RevenuePoint>,
-    dueRecords: List<RecordSummary>,
+    title: String,
+    month: String,
+    series: List<RevenuePoint>?,
+    dues: List<DayDues>?,
     discounts: Double?,
+    modifier: Modifier = Modifier,
 ) {
-    val month = isoMonth()
-    val points = series.filter { it.date.startsWith(month) }
-    val revenue = points.sumOf { it.revenue }
-    val bookings = points.sumOf { it.bookings }
-    val unpaid = dueRecords.filter { isoDate(it.date).startsWith(month) }
-    val outstanding = unpaid.sumOf { it.balance }
-    val collected = (revenue - outstanding).coerceAtLeast(0.0)
-    val rate = if (revenue > 0) collected / revenue else 0.0
-    val average = if (bookings > 0) (revenue / bookings).roundToLong() else 0L
+    val points = series?.filter { it.date.startsWith(month) }
+    val revenue = points?.sumOf { it.revenue }
+    val bookings = points?.sumOf { it.bookings } ?: 0
+    val unpaid = dues?.filter { it.date.startsWith(month) }
+    val outstanding = unpaid?.sumOf { it.amount }
+    val unpaidCount = unpaid?.sumOf { it.count } ?: 0
+    val collected = if (revenue == null || outstanding == null) {
+        null
+    } else {
+        (revenue - outstanding).coerceAtLeast(0.0)
+    }
+    val rate = collected?.let { if (revenue != null && revenue > 0) it / revenue else 0.0 }
+    val average = revenue?.let { if (bookings > 0) it / bookings else 0.0 }
 
-    Section("Stats · this month", gap = Spacing.md) {
+    Section("Stats · $title", gap = Spacing.md, modifier = modifier) {
         TileRow {
-            Tile("Total revenue", shortRupees(revenue), "$bookings bills")
-            Tile("Collected", shortRupees(collected), "received")
+            Tile("Total revenue", revenue, ::rupeeSign, "$bookings bills")
+            Tile("Collected", collected, ::rupeeSign, "received")
         }
         TileRow {
             Tile(
                 label = "Outstanding",
-                value = rupeeSign(outstanding),
-                hint = countOf(unpaid.size),
-                tone = if (outstanding > 0) Tone.BAD else Tone.GOOD,
+                value = outstanding,
+                format = ::rupeeSign,
+                hint = countOf(unpaidCount),
+                tone = if ((outstanding ?: 0.0) > 0) Tone.BAD else Tone.GOOD,
             )
-            Tile("Avg bill", shortRupees(average), "payable / bill")
+            Tile("Avg bill", average, ::rupeeSign, "per bill")
         }
         CollectionCard(rate, collected, outstanding, discounts)
     }
 }
 
+/** @param stats null while they are not known. */
 @Composable
-private fun NeedsAttention(stats: Stats?) {
+private fun NeedsAttention(stats: Stats?, modifier: Modifier = Modifier) {
     val navigator = LocalNavigator.current
-    val ready = stats?.reportsReady ?: 0
     val pending = stats?.reportsPending ?: 0
     val mismatch = stats?.reportsMismatch ?: 0
     val stuck = stats?.reportsStuck ?: 0
-    val toReview = pending + mismatch + stuck
-    val dueCount = stats?.dueCount ?: 0
 
-    Section("Needs attention", gap = Spacing.sm) {
+    Section("Needs attention", modifier = modifier) {
         AttentionCard(
             glyph = "✓",
             color = RaginiColors.mint,
-            count = ready,
+            count = stats?.reportsReady,
             title = "Reports ready to send via WhatsApp",
             sub = "Patient phone present, report uploaded",
             onClick = { navigator.openTab(Tab.RECORDS) },
@@ -245,7 +314,7 @@ private fun NeedsAttention(stats: Stats?) {
         AttentionCard(
             glyph = "!",
             color = RaginiColors.violet,
-            count = toReview,
+            count = stats?.let { pending + mismatch + stuck },
             title = "Reports needing review",
             sub = "$pending pending · $mismatch mismatch · $stuck stuck",
             onClick = { navigator.openTab(Tab.REPORTS) },
@@ -253,46 +322,80 @@ private fun NeedsAttention(stats: Stats?) {
         AttentionCard(
             glyph = "₹",
             color = RaginiColors.rose,
-            count = dueCount,
+            count = stats?.dueCount,
             title = "Records with outstanding dues",
-            sub = stats?.let { "${rupeeSign(it.totalDue)} unpaid" },
+            sub = "${rupeeSign(stats?.totalDue ?: 0.0)} unpaid",
             onClick = { navigator.openTab(Tab.RECORDS) },
         )
     }
 }
 
-/** @param records null while there is nothing to show yet. */
 @Composable
-private fun RecentActivity(records: List<RecordSummary>?, error: String?, onRetry: () -> Unit) {
+private fun RecentActivity(
+    recent: LoadState<List<RecordSummary>>,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val navigator = LocalNavigator.current
-    Section("Recent activity") {
+    val snapshots = LocalAppState.current.snapshots
+    Section("Recent activity", modifier = modifier) {
         // The failure is in place of the list, not on top of an older one.
-        if (records == null && error != null) {
+        val error = recent.error
+        if (recent.value == null && error != null) {
             ErrorBox(error, onRetry = onRetry)
             return@Section
         }
         Card(padded = false) {
-            if (records == null) {
-                Text(
-                    text = "Loading…",
-                    color = RaginiColors.paperDim,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(Spacing.lg),
-                )
-            } else if (records.isEmpty()) {
-                Text(
-                    text = "No records yet.",
-                    color = RaginiColors.paperDim,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
-                )
-            }
-            records?.forEachIndexed { index, record ->
-                if (index > 0) {
-                    HorizontalDivider(thickness = Dp.Hairline, color = RaginiColors.border)
+            Loaded(recent.value, skeleton = { RecentSkeleton() }) { records ->
+                if (records.isEmpty()) {
+                    Text(
+                        text = "No records yet.",
+                        color = RaginiColors.paperDim,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
+                    )
                 }
-                RecentRow(record, onClick = { navigator.openRecord(record.id) })
+                AnimatedRows(records, keyOf = { it.id }) { index, record ->
+                    Column {
+                        if (index > 0) {
+                            HorizontalDivider(
+                                thickness = Dp.Hairline,
+                                color = RaginiColors.border,
+                            )
+                        }
+                        RecentRow(
+                            record = record,
+                            onClick = {
+                                snapshots.noteRow(record, recent.fetchedAt)
+                                navigator.openRecord(record.id)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentSkeleton() {
+    Column {
+        repeat(RECENT) { index ->
+            if (index > 0) {
+                HorizontalDivider(thickness = Dp.Hairline, color = RaginiColors.border)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(Spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BoneCircle(32.dp)
+                Column(Modifier.weight(1f)) {
+                    BoneText(130.dp, RaginiText.body)
+                    BoneText(160.dp, RaginiText.mute, Modifier.padding(top = 2.dp))
+                }
+                BoneText(56.dp, RaginiText.body)
             }
         }
     }
@@ -301,7 +404,10 @@ private fun RecentActivity(records: List<RecordSummary>?, error: String?, onRetr
 @Composable
 private fun RecentRow(record: RecordSummary, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(Spacing.md),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressable(onClick, pressedScale = Motion.PRESSED_ROW_SCALE)
+            .padding(Spacing.md),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -332,16 +438,12 @@ private fun RecentRow(record: RecordSummary, onClick: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = rupeeSign(record.totalCharged - record.discount),
+                text = money(record.totalCharged - record.discount),
                 color = RaginiColors.paper,
                 fontSize = 13.sp,
                 style = TextStyle(fontFeatureSettings = "tnum"),
             )
-            when {
-                record.reportSent -> Badge("Sent", tone = Tone.INFO, dot = true)
-                record.reportReady -> Badge("Ready", tone = Tone.ACCENT, dot = true)
-                else -> Badge("Pending", tone = Tone.NEUTRAL, dot = true)
-            }
+            ReportBadge(sent = record.reportSent, ready = record.reportReady)
         }
     }
 }
@@ -352,10 +454,11 @@ private fun RecentRow(record: RecordSummary, onClick: () -> Unit) {
 @Composable
 private fun Section(
     label: String,
+    modifier: Modifier = Modifier,
     gap: Dp = Spacing.sm,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(top = Spacing.sm)) {
+    Column(modifier.fillMaxWidth().padding(top = Spacing.sm)) {
         CapsLabel(label, Modifier.padding(bottom = Spacing.sm))
         Column(verticalArrangement = Arrangement.spacedBy(gap), content = content)
     }
@@ -363,19 +466,26 @@ private fun Section(
 
 /** Tiles side by side, as tall as the tallest. */
 @Composable
-private fun TileRow(content: @Composable RowScope.() -> Unit) {
+private fun TileRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        modifier = modifier.fillMaxWidth().height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         content = content,
     )
 }
 
 @Composable
-private fun RowScope.Tile(label: String, value: String, hint: String, tone: Tone = Tone.NEUTRAL) {
+private fun RowScope.Tile(
+    label: String,
+    value: Double?,
+    format: (Double) -> String,
+    hint: String,
+    tone: Tone = Tone.NEUTRAL,
+) {
     StatTile(
         label = label,
         value = value,
+        format = format,
         hint = hint,
         tone = tone,
         modifier = Modifier.weight(1f).fillMaxHeight(),

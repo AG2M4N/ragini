@@ -2,7 +2,6 @@ package ragini.mobile.ui.records
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,14 +16,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -40,19 +37,23 @@ import androidx.compose.ui.unit.sp
 import ragini.core.RecordDetail
 import ragini.core.RecordEdit
 import ragini.core.TestLine
+import ragini.mobile.components.AnimatedRows
 import ragini.mobile.components.Card
 import ragini.mobile.components.DangerButton
-import ragini.mobile.components.ErrorBox
 import ragini.mobile.components.Field
 import ragini.mobile.components.GhostButton
 import ragini.mobile.components.Modal
 import ragini.mobile.components.PasswordInput
 import ragini.mobile.components.PrimaryButton
+import ragini.mobile.components.RevealError
+import ragini.mobile.components.RevealValue
+import ragini.mobile.components.SuccessNote
 import ragini.mobile.components.TextInput
+import ragini.mobile.components.pressable
 import ragini.mobile.currentApi
+import ragini.mobile.theme.Radius
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
-import ragini.mobile.theme.Radius
 import ragini.mobile.theme.Spacing
 import ragini.mobile.ui.common.ActionState
 import ragini.mobile.ui.common.rememberAction
@@ -63,27 +64,32 @@ private enum class ManageMode { EDIT, DELETE }
  * Edit and delete. Shown to staff too: what protects these is an owner's
  * password, which the server checks.
  *
+ * @param enabled false while [d] may be out of date.
  * @param onChanged reloads the record; the form stays busy until it returns.
  */
 @Composable
 internal fun ManageRecordCard(
     id: Int,
     d: RecordDetail,
+    enabled: Boolean,
     onChanged: suspend () -> Unit,
     onDeleted: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val api = currentApi()
     var mode by remember { mutableStateOf<ManageMode?>(null) }
+    var saved by remember { mutableStateOf<String?>(null) }
     val action = rememberAction()
     // Leaving halfway would hide whether the change was made.
     val close = { if (!action.busy) mode = null }
 
     fun open(which: ManageMode) {
         action.clearError()
+        saved = null
         mode = which
     }
 
-    Card {
+    Card(modifier) {
         Text(text = "MANAGE RECORD", style = RaginiText.label)
         Text(
             text = "Editing or deleting requires the owner’s password.",
@@ -94,14 +100,17 @@ internal fun ManageRecordCard(
             GhostButton(
                 text = "Edit details",
                 onClick = { open(ManageMode.EDIT) },
+                enabled = enabled,
                 modifier = Modifier.weight(1f),
             )
             DangerButton(
                 text = "Delete",
                 onClick = { open(ManageMode.DELETE) },
+                enabled = enabled,
                 modifier = Modifier.weight(1f),
             )
         }
+        RevealValue(saved) { SuccessNote(it, Modifier.padding(top = Spacing.sm)) }
     }
 
     Modal(
@@ -119,6 +128,7 @@ internal fun ManageRecordCard(
                     api.records.editRecord(id, edit)
                     onChanged()
                     mode = null
+                    saved = "Saved."
                 }
             },
         )
@@ -205,8 +215,8 @@ private fun EditForm(
     }
 
     Text(text = "TESTS & CHARGES", style = RaginiText.label)
-    tests.forEach { test ->
-        key(test) { TestEditor(test, onRemove = { tests.remove(test) }) }
+    AnimatedRows(tests.toList(), keyOf = { it }, spacing = Spacing.md) { _, test ->
+        TestEditor(test, onRemove = { tests.remove(test) })
     }
     GhostButton(
         text = "+ Add test",
@@ -318,9 +328,8 @@ private fun TestEditor(test: TestRow, onRemove: () -> Unit) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(shape)
+                    .pressable(onRemove, shape, role = Role.Button)
                     .background(RaginiColors.badSoft)
-                    .clickable(role = Role.Button, onClick = onRemove)
                     .semantics { contentDescription = "Remove test" },
                 contentAlignment = Alignment.Center,
             ) {
@@ -394,5 +403,5 @@ private fun OwnerPassword(
     Field("Owner password") {
         PasswordInput(value = password, onValueChange = onChange, placeholder = placeholder)
     }
-    action.error?.let { ErrorBox(it) }
+    RevealError(action.error)
 }

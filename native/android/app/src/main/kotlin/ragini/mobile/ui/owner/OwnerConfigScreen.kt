@@ -27,10 +27,14 @@ import ragini.mobile.components.Card
 import ragini.mobile.components.ErrorBox
 import ragini.mobile.components.Field
 import ragini.mobile.components.GhostButton
-import ragini.mobile.components.LoadingRow
+import ragini.mobile.components.Morph
 import ragini.mobile.components.PasswordInput
+import ragini.mobile.components.Reveal
+import ragini.mobile.components.RevealError
 import ragini.mobile.components.Screen
+import ragini.mobile.components.Swap
 import ragini.mobile.components.Tone
+import ragini.mobile.components.entrance
 import ragini.mobile.currentApi
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
@@ -58,22 +62,20 @@ private fun ConfigContent() {
             config.refresh()
         },
     ) {
-        RecoveryCard(status)
-        if (config.loading) Card { LoadingRow() }
-        config.error?.let { ErrorBox(it, onRetry = config::refresh) }
-        config.value?.let { ServerConfigCard(it) }
+        RecoveryCard(status, Modifier.entrance(1))
+        LoadedList(config) { ServerConfigCard(it) }
     }
 }
 
 // ── Recovery password ───────────────────────────────────────────────────────
 
 @Composable
-private fun RecoveryCard(status: LoadState<RecoveryStatus>) {
+private fun RecoveryCard(status: LoadState<RecoveryStatus>, modifier: Modifier = Modifier) {
     var editing by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf<String?>(null) }
     val configured = status.value?.configured
 
-    Card {
+    Card(modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             Column(Modifier.weight(1f)) {
                 CardTitle("Recovery password")
@@ -83,34 +85,36 @@ private fun RecoveryCard(status: LoadState<RecoveryStatus>) {
                         "it somewhere safe — sealed envelope, password manager, etc.",
                 )
             }
-            when (configured) {
-                true -> Badge(text = "✓ Set", tone = Tone.GOOD)
-                false -> Badge(text = "Not set", tone = Tone.WARN)
-                null -> Unit // not known yet
+            Swap(configured) { set ->
+                when (set) {
+                    true -> Badge(text = "✓ Set", tone = Tone.GOOD)
+                    false -> Badge(text = "Not set", tone = Tone.WARN)
+                    null -> Unit // not known yet
+                }
             }
         }
-        status.error?.let {
-            ErrorBox(it, Modifier.padding(top = Spacing.md), onRetry = status::refresh)
-        }
-        if (editing) {
-            RecoveryForm(
-                onCancel = { editing = false },
-                onSaved = {
-                    editing = false
-                    saved = "Recovery password saved. Keep it somewhere safe."
-                    status.refresh()
-                },
-            )
-        } else {
-            GhostButton(
-                text = if (configured == true) {
-                    "Change recovery password"
-                } else {
-                    "Set recovery password"
-                },
-                onClick = { editing = true },
-                modifier = Modifier.padding(top = Spacing.md).fillMaxWidth(),
-            )
+        RevealError(status.error, Modifier.padding(top = Spacing.md), onRetry = status::refresh)
+        Morph(editing) { open ->
+            if (open) {
+                RecoveryForm(
+                    onCancel = { editing = false },
+                    onSaved = {
+                        editing = false
+                        saved = "Recovery password saved. Keep it somewhere safe."
+                        status.refresh()
+                    },
+                )
+            } else {
+                GhostButton(
+                    text = if (configured == true) {
+                        "Change recovery password"
+                    } else {
+                        "Set recovery password"
+                    },
+                    onClick = { editing = true },
+                    modifier = Modifier.padding(top = Spacing.md).fillMaxWidth(),
+                )
+            }
         }
     }
     NoticeModal(title = "Saved", message = saved, onClose = { saved = null })
@@ -124,12 +128,12 @@ private fun RecoveryForm(onCancel: () -> Unit, onSaved: () -> Unit) {
     var recovery by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
 
-    HorizontalDivider(
-        modifier = Modifier.padding(vertical = Spacing.md),
-        thickness = Dp.Hairline,
-        color = RaginiColors.border,
-    )
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        HorizontalDivider(
+            modifier = Modifier.padding(top = Spacing.md),
+            thickness = Dp.Hairline,
+            color = RaginiColors.border,
+        )
         Field("Your current login password") {
             PasswordInput(value = current, onValueChange = { current = it })
         }
@@ -139,7 +143,7 @@ private fun RecoveryForm(onCancel: () -> Unit, onSaved: () -> Unit) {
         Field("Confirm") {
             PasswordInput(value = confirm, onValueChange = { confirm = it })
         }
-        if (recovery.isNotEmpty() && recovery != confirm) {
+        Reveal(recovery.isNotEmpty() && recovery != confirm) {
             ErrorBox("Recovery passwords don't match.")
         }
         ModalButtons(

@@ -27,7 +27,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import ragini.mobile.LocalAppState
 import ragini.mobile.components.Chip
+import ragini.mobile.components.Morph
 import ragini.mobile.components.PrimaryButton
+import ragini.mobile.components.RevealValue
 import ragini.mobile.components.TextLink
 import ragini.mobile.connection.ConnectionMode
 import ragini.mobile.connection.ConnectionState
@@ -37,69 +39,78 @@ import ragini.mobile.theme.Spacing
 
 /**
  * What stands between the app and the server, and what the user can do about
- * it. Shows nothing once connected.
+ * it.
  */
 @Composable
 fun ConnectionStatus(modifier: Modifier = Modifier) {
     val connection = LocalAppState.current.connection
     val state by connection.state.collectAsStateWithLifecycle()
     val mode by connection.mode.collectAsStateWithLifecycle()
+
+    Morph(target = state, modifier = modifier.fillMaxWidth(), kindOf = { it.javaClass }) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            StatusText(it, mode, onRetry = connection::retry)
+        }
+    }
+}
+
+@Composable
+private fun StatusText(state: ConnectionState, mode: ConnectionMode, onRetry: () -> Unit) {
     val context = LocalContext.current
+    when (state) {
+        // Only seen for a moment, while whatever shows this goes away.
+        is ConnectionState.Ready ->
+            Text(text = "Connected", style = RaginiText.h2, color = RaginiColors.good)
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        when (val current = state) {
-            is ConnectionState.Ready -> Unit
+        ConnectionState.Connecting -> {
+            Text(text = "Connecting…", style = RaginiText.h2)
+            Copy(
+                when (mode) {
+                    ConnectionMode.AUTOMATIC -> "Looking for the clinic server."
+                    ConnectionMode.LAN_ONLY ->
+                        "Looking for the clinic server on this Wi-Fi network."
+                    ConnectionMode.TAILSCALE_ONLY ->
+                        "Reaching the clinic server over Tailscale."
+                },
+            )
+            Spinner()
+        }
 
-            ConnectionState.Connecting -> {
-                Text(text = "Connecting…", style = RaginiText.h2)
-                Copy(
-                    when (mode) {
-                        ConnectionMode.AUTOMATIC -> "Looking for the clinic server."
-                        ConnectionMode.LAN_ONLY ->
-                            "Looking for the clinic server on this Wi-Fi network."
-                        ConnectionMode.TAILSCALE_ONLY ->
-                            "Reaching the clinic server over Tailscale."
-                    },
-                )
-                Spinner()
-            }
+        is ConnectionState.NeedsSignIn -> {
+            Text(text = "Sign this phone in", style = RaginiText.h2)
+            Copy(
+                "Away from the clinic Wi-Fi, this phone reaches the server through the " +
+                    "clinic's Tailscale network, which it has to join once. Sign in with " +
+                    "the clinic's Tailscale account, then come back to this app.",
+            )
+            PrimaryButton(
+                text = "Sign in with Tailscale",
+                onClick = { openInBrowser(context, state.authUrl) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(text = "Waiting for the sign-in to finish…", style = RaginiText.dim)
+        }
 
-            is ConnectionState.NeedsSignIn -> {
-                Text(text = "Sign this phone in", style = RaginiText.h2)
-                Copy(
-                    "Away from the clinic Wi-Fi, this phone reaches the server through the " +
-                        "clinic's Tailscale network, which it has to join once. Sign in with " +
-                        "the clinic's Tailscale account, then come back to this app.",
-                )
-                PrimaryButton(
-                    text = "Sign in with Tailscale",
-                    onClick = { openInBrowser(context, current.authUrl) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(text = "Waiting for the sign-in to finish…", style = RaginiText.dim)
-            }
+        ConnectionState.NeedsApproval -> {
+            Text(text = "Waiting for approval", style = RaginiText.h2)
+            Copy(
+                "This phone is signed in, but an admin still has to approve it on the " +
+                    "Machines page of the Tailscale admin console.",
+            )
+            Spinner()
+        }
 
-            ConnectionState.NeedsApproval -> {
-                Text(text = "Waiting for approval", style = RaginiText.h2)
-                Copy(
-                    "This phone is signed in, but an admin still has to approve it on the " +
-                        "Machines page of the Tailscale admin console.",
-                )
-                Spinner()
-            }
-
-            is ConnectionState.Failed -> {
-                Text(text = "Could not connect", style = RaginiText.h2)
-                Text(text = current.message, color = RaginiColors.badText, fontSize = 13.sp)
-                PrimaryButton(
-                    text = "Try again",
-                    onClick = { connection.retry() },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+        is ConnectionState.Failed -> {
+            Text(text = "Could not connect", style = RaginiText.h2)
+            Text(text = state.message, color = RaginiColors.badText, fontSize = 13.sp)
+            PrimaryButton(
+                text = "Try again",
+                onClick = onRetry,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -137,7 +148,7 @@ fun ConnectionDetails(modifier: Modifier = Modifier) {
             color = RaginiColors.paperMute,
             onClick = { scope.launch { details = connection.logTail() } },
         )
-        details?.let {
+        RevealValue(details) {
             Text(text = it, style = RaginiText.mono.copy(fontSize = 10.sp, lineHeight = 14.sp))
         }
     }

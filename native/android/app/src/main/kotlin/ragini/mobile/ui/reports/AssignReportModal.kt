@@ -29,15 +29,16 @@ import kotlinx.coroutines.delay
 import ragini.core.PendingReport
 import ragini.core.RecordSummary
 import ragini.core.RecordsQuery
-import ragini.mobile.components.ErrorBox
 import ragini.mobile.components.GhostButton
 import ragini.mobile.components.Modal
 import ragini.mobile.components.PrimaryButton
+import ragini.mobile.components.RevealError
 import ragini.mobile.components.TextInput
+import ragini.mobile.components.glide
 import ragini.mobile.currentApi
+import ragini.mobile.theme.Radius
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
-import ragini.mobile.theme.Radius
 import ragini.mobile.theme.Spacing
 import ragini.mobile.ui.common.rememberLoad
 
@@ -46,13 +47,14 @@ private const val SEARCH_DELAY_MS = 250L
 /** Finds the record a report belongs to and links the two. */
 @Composable
 internal fun AssignReportModal(
+    visible: Boolean,
     report: PendingReport,
     busy: Boolean,
     error: String?,
     onAssign: (recordId: Int) -> Unit,
     onClose: () -> Unit,
 ) {
-    Modal(visible = true, onClose = onClose, title = "Assign report to a record") {
+    Modal(visible = visible, onClose = onClose, title = "Assign report to a record") {
         Text(
             text = buildAnnotatedString {
                 append("From filename: ")
@@ -67,7 +69,7 @@ internal fun AssignReportModal(
             style = RaginiText.dim,
         )
         RecordSearch(initialSearch = report.patientId, busy = busy, onAssign = onAssign)
-        error?.let { ErrorBox(it) }
+        RevealError(error)
         GhostButton(text = "Cancel", onClick = onClose, modifier = Modifier.align(Alignment.End))
     }
 }
@@ -103,14 +105,19 @@ private fun RecordSearch(initialSearch: String, busy: Boolean, onAssign: (record
             autoCorrectEnabled = false,
         ),
     )
-    results.error?.let { ErrorBox(it, onRetry = results::refresh) }
+    RevealError(results.error, onRetry = results::refresh)
     when {
         !records.isNullOrEmpty() -> LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items(records, key = { it.id }) { record ->
-                RecordRow(record, enabled = !busy, onAssign = { onAssign(record.id) })
+                RecordRow(
+                    record = record,
+                    enabled = !busy,
+                    onAssign = { onAssign(record.id) },
+                    modifier = Modifier.glide(this),
+                )
             }
         }
         records == null && query.isNotEmpty() && results.loading -> SearchNote("Searching…")
@@ -124,9 +131,14 @@ private fun SearchNote(text: String) {
 }
 
 @Composable
-private fun RecordRow(record: RecordSummary, enabled: Boolean, onAssign: () -> Unit) {
+private fun RecordRow(
+    record: RecordSummary,
+    enabled: Boolean,
+    onAssign: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .background(RaginiColors.cardAlt, RoundedCornerShape(Radius.sm))
             .padding(horizontal = Spacing.md, vertical = Spacing.sm),

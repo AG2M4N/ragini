@@ -23,7 +23,7 @@ class Shapes
 private val u=Color.Unspecified
 fun darkColorScheme(primary:Color=u,onPrimary:Color=u,primaryContainer:Color=u,onPrimaryContainer:Color=u,inversePrimary:Color=u,secondary:Color=u,onSecondary:Color=u,secondaryContainer:Color=u,onSecondaryContainer:Color=u,tertiary:Color=u,onTertiary:Color=u,tertiaryContainer:Color=u,onTertiaryContainer:Color=u,background:Color=u,onBackground:Color=u,surface:Color=u,onSurface:Color=u,surfaceVariant:Color=u,onSurfaceVariant:Color=u,surfaceTint:Color=u,inverseSurface:Color=u,inverseOnSurface:Color=u,error:Color=u,onError:Color=u,errorContainer:Color=u,onErrorContainer:Color=u,outline:Color=u,outlineVariant:Color=u,scrim:Color=u,surfaceBright:Color=u,surfaceContainer:Color=u,surfaceContainerHigh:Color=u,surfaceContainerHighest:Color=u,surfaceContainerLow:Color=u,surfaceContainerLowest:Color=u,surfaceDim:Color=u)=ColorScheme()
 @Composable fun MaterialTheme(colorScheme:ColorScheme=ColorScheme(),shapes:Shapes=Shapes(),typography:Typography=Typography(),content:@Composable ()->Unit){content()}
-@ExperimentalMaterial3Api class SheetState
+@ExperimentalMaterial3Api class SheetState{ suspend fun show(){}; suspend fun hide(){} }
 @ExperimentalMaterial3Api enum class SheetValue{Hidden}
 @ExperimentalMaterial3Api class ModalBottomSheetProperties
 @ExperimentalMaterial3Api object BottomSheetDefaults{ @Composable fun DragHandle(modifier:Modifier=Modifier,width:Dp=1.dp,height:Dp=1.dp,shape:Shape=RectangleShape,color:Color=u){} }

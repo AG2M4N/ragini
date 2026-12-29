@@ -28,19 +28,23 @@ import ragini.core.AgentFailureType
 import ragini.core.AgentHealth
 import ragini.core.relativeTime
 import ragini.core.userMessage
+import ragini.mobile.components.AnimatedRows
 import ragini.mobile.components.Badge
 import ragini.mobile.components.Card
 import ragini.mobile.components.ConfirmModal
 import ragini.mobile.components.DangerButton
-import ragini.mobile.components.ErrorBox
-import ragini.mobile.components.LoadingRow
+import ragini.mobile.components.Reveal
 import ragini.mobile.components.Screen
 import ragini.mobile.components.Tone
+import ragini.mobile.components.WhilePresent
+import ragini.mobile.components.entrance
+import ragini.mobile.components.rememberHaptics
 import ragini.mobile.currentApi
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
 import ragini.mobile.theme.Spacing
 import ragini.mobile.ui.common.rememberLoad
+import ragini.mobile.ui.common.rememberNow
 
 /** Identifies a stuck item across reloads. */
 private data class StuckKey(
@@ -98,6 +102,7 @@ fun OwnerAgentsScreen() = OwnerOnly { AgentsContent() }
 private fun AgentsContent() {
     val api = currentApi()
     val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
     val now = rememberNow()
     val agents = rememberLoad("agents-health", refreshEveryMs = 15_000) { api.agentHealth.list() }
     var confirming by remember { mutableStateOf<StuckItem?>(null) }
@@ -120,12 +125,14 @@ private fun AgentsContent() {
         scope.launch {
             try {
                 api.agentHealth.cancel(key.agentId, key.type, key.itemId)
+                haptics.success()
                 agents.refresh()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 deleting = deleting - key
                 error = e.userMessage()
+                haptics.failure()
             }
         }
     }
@@ -139,17 +146,18 @@ private fun AgentsContent() {
             text = "Items stuck on each reception PC — uploads still retrying to the server, " +
                 "or files the agent couldn't read. Delete one to stop it retrying.",
             style = RaginiText.dim,
+            modifier = Modifier.entrance(1),
         )
-        if (agents.loading) LoadingRow()
-        agents.error?.let { ErrorBox(it, onRetry = agents::refresh) }
-        latest?.forEach { agent ->
-            AgentCard(agent, now, deleting, onDelete = { confirming = it })
+        LoadedList(agents) { list ->
+            AnimatedRows(list, keyOf = { it.agentId }, spacing = Spacing.md) { _, agent ->
+                AgentCard(agent, now, deleting, onDelete = { confirming = it })
+            }
         }
     }
 
-    confirming?.let { item ->
+    WhilePresent(confirming) { item, visible ->
         ConfirmModal(
-            visible = true,
+            visible = visible,
             title = "Delete this stuck item?",
             message = "${item.primary}\n\nThe agent will stop retrying it.",
             confirmText = "Delete",
@@ -185,7 +193,7 @@ private fun AgentCard(
             Meta(it, Modifier.padding(top = 2.dp))
         }
 
-        if (stuck.isEmpty() && pending.isEmpty()) {
+        Reveal(stuck.isEmpty() && pending.isEmpty()) {
             Text(
                 text = "✓ All clear — everything is syncing",
                 color = RaginiColors.good,
@@ -193,8 +201,10 @@ private fun AgentCard(
                 modifier = Modifier.padding(top = Spacing.sm),
             )
         }
-        stuck.forEach { item -> StuckRow(item, onDelete = { onDelete(item) }) }
-        pending.forEach { item -> DeletingRow(item) }
+        AnimatedRows(stuck, keyOf = { it.key }) { _, item ->
+            Column { StuckRow(item, onDelete = { onDelete(item) }) }
+        }
+        AnimatedRows(pending, keyOf = { it.key }) { _, item -> Column { DeletingRow(item) } }
 
         if (!agent.reportedAt.isNullOrEmpty()) {
             Meta(

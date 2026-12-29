@@ -2,7 +2,6 @@ package ragini.mobile.ui.account
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +27,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -46,15 +44,20 @@ import ragini.mobile.LocalAppState
 import ragini.mobile.components.Card
 import ragini.mobile.components.ConfirmModal
 import ragini.mobile.components.DangerButton
-import ragini.mobile.components.ErrorBox
 import ragini.mobile.components.GhostButton
 import ragini.mobile.components.LineIcon
 import ragini.mobile.components.LineIconKind
 import ragini.mobile.components.Pill
+import ragini.mobile.components.RevealError
+import ragini.mobile.components.RevealValue
 import ragini.mobile.components.Screen
+import ragini.mobile.components.Swap
 import ragini.mobile.components.TextLink
+import ragini.mobile.components.WhileOpen
+import ragini.mobile.components.entrance
 import ragini.mobile.components.gridBlock
 import ragini.mobile.components.personInitials
+import ragini.mobile.components.pressable
 import ragini.mobile.connection.ConnectionMode
 import ragini.mobile.connection.ConnectionRoute
 import ragini.mobile.connection.ConnectionState
@@ -78,16 +81,22 @@ fun AccountScreen() {
     val user = currentUser()
     var confirmingSignOut by remember { mutableStateOf(false) }
     var changingPassword by remember { mutableStateOf(false) }
+    // The server is told first, which can take a few seconds without a connection.
+    var signingOut by remember { mutableStateOf(false) }
+    fun signOut() {
+        signingOut = true
+        app.logout()
+    }
 
     // The reply to signing in has no last sign-in time, so ask for it. If that
     // fails, the card simply goes without.
     rememberLoad("me") { app.session.refreshUser() }
 
     Screen(title = "Account") {
-        if (user != null) ProfileHero(user)
-        ConnectionCard()
-        if (user?.role == UserRole.OWNER) OwnerTools()
-        Card {
+        if (user != null) ProfileHero(user, Modifier.entrance(1))
+        ConnectionCard(Modifier.entrance(2))
+        if (user?.role == UserRole.OWNER) OwnerTools(Modifier.entrance(3))
+        Card(Modifier.entrance(4)) {
             Text(text = "SECURITY", style = RaginiText.label)
             Column(
                 modifier = Modifier.padding(top = Spacing.md),
@@ -101,6 +110,7 @@ fun AccountScreen() {
                 DangerButton(
                     text = "Sign out",
                     onClick = { confirmingSignOut = true },
+                    busy = signingOut,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -109,7 +119,7 @@ fun AccountScreen() {
             text = "Ragini Diagnostic · v${BuildConfig.VERSION_NAME}",
             style = RaginiText.dim.copy(fontSize = 11.sp),
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.entrance(5).fillMaxWidth(),
         )
     }
 
@@ -118,16 +128,17 @@ fun AccountScreen() {
         title = "Sign out?",
         message = "You'll need to sign back in to use the app.",
         confirmText = "Sign out",
-        onConfirm = { app.logout() },
+        onConfirm = ::signOut,
         onClose = { confirmingSignOut = false },
         danger = true,
     )
-    if (changingPassword) {
+    WhileOpen(changingPassword) { visible ->
         ChangePasswordModal(
+            visible = visible,
             onClose = { changingPassword = false },
             onChanged = {
                 changingPassword = false
-                app.logout()
+                signOut()
             },
         )
     }
@@ -135,10 +146,10 @@ fun AccountScreen() {
 
 /** Who is signed in. */
 @Composable
-private fun ProfileHero(user: User) {
+private fun ProfileHero(user: User, modifier: Modifier = Modifier) {
     val owner = user.role == UserRole.OWNER
     Row(
-        modifier = Modifier.fillMaxWidth().gridBlock(RaginiColors.violet).padding(18.dp),
+        modifier = modifier.fillMaxWidth().gridBlock(RaginiColors.violet).padding(18.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
@@ -172,7 +183,7 @@ private fun ProfileHero(user: User) {
                 color = if (owner) RaginiColors.onAccent else RaginiColors.paper,
                 modifier = Modifier.padding(top = 10.dp),
             )
-            user.lastLoginAt?.takeIf { it.isNotEmpty() }?.let {
+            RevealValue(user.lastLoginAt?.takeIf { it.isNotEmpty() }) {
                 Text(
                     text = "Last login: $it",
                     color = RaginiColors.paper.copy(alpha = 0.9f),
@@ -186,16 +197,16 @@ private fun ProfileHero(user: User) {
 
 /**
  * Where the server is and how it is reached, with a way to change that. What to
- * do without a connection is on ConnectScreen, which then replaces the tabs.
+ * do without a connection is in the sheet that the connection bar opens.
  */
 @Composable
-private fun ConnectionCard() {
+private fun ConnectionCard(modifier: Modifier = Modifier) {
     val connection = LocalAppState.current.connection
     val state by connection.state.collectAsStateWithLifecycle()
     val mode by connection.mode.collectAsStateWithLifecycle()
-    Card {
+    Card(modifier) {
         Text(text = "CONNECTION", style = RaginiText.label)
-        val (status, dot) = when (val current = state) {
+        val status = when (val current = state) {
             is ConnectionState.Ready ->
                 "Connected · ${current.route.label}" to RaginiColors.mint
             ConnectionState.Connecting -> "Connecting…" to RaginiColors.warn
@@ -203,19 +214,20 @@ private fun ConnectionCard() {
             ConnectionState.NeedsApproval -> "Waiting for approval" to RaginiColors.warn
             is ConnectionState.Failed -> "Could not connect" to RaginiColors.bad
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(9.dp).background(dot, CircleShape))
-            Text(
-                text = status,
-                color = RaginiColors.paper,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
+        Swap(status, Modifier.fillMaxWidth().padding(top = 14.dp)) { (text, dot) ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(9.dp).background(dot, CircleShape))
+                Text(
+                    text = text,
+                    color = RaginiColors.paper,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
         // Without a connection, the address the chosen mode tries first.
         val route = (state as? ConnectionState.Ready)?.route
@@ -250,7 +262,7 @@ private fun ConnectionLog(modifier: Modifier = Modifier) {
             },
             color = RaginiColors.paperDim,
         )
-        log?.let {
+        RevealValue(log) {
             Text(
                 text = it,
                 style = RaginiText.mono.copy(fontSize = 10.sp, lineHeight = 14.sp),
@@ -275,10 +287,7 @@ private fun TailscaleSignOut(modifier: Modifier = Modifier) {
             busy = signOut.busy,
             modifier = Modifier.fillMaxWidth(),
         )
-        val error = signOut.error
-        if (error != null) {
-            ErrorBox(error, modifier = Modifier.padding(top = Spacing.sm))
-        }
+        RevealError(signOut.error, Modifier.padding(top = Spacing.sm))
     }
     ConfirmModal(
         visible = confirm,
@@ -299,7 +308,7 @@ private fun TailscaleSignOut(modifier: Modifier = Modifier) {
 
 /** What only owners can do, two to a row. */
 @Composable
-private fun OwnerTools() {
+private fun OwnerTools(modifier: Modifier = Modifier) {
     val api = currentApi()
     val navigator = LocalNavigator.current
     val backup = rememberAction()
@@ -307,7 +316,7 @@ private fun OwnerTools() {
 
     Column(
         // A little more room, because this section has no card around it.
-        modifier = Modifier.padding(vertical = Spacing.sm),
+        modifier = modifier.padding(vertical = Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(text = "OWNER TOOLS", style = RaginiText.label)
@@ -397,10 +406,9 @@ private fun RowScope.Tool(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .clip(shape)
+            .pressable(onClick, shape, enabled = !busy, role = Role.Button)
             .background(RaginiColors.card)
             .border(Dp.Hairline, RaginiColors.border, shape)
-            .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
             .heightIn(min = 88.dp)
             .padding(10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -414,14 +422,18 @@ private fun RowScope.Tool(
                 .clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
-            if (busy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    color = RaginiColors.onAccent,
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                icon()
+            Swap(busy) { working ->
+                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                    if (working) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = RaginiColors.onAccent,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        icon()
+                    }
+                }
             }
         }
         Column(Modifier.weight(1f)) {

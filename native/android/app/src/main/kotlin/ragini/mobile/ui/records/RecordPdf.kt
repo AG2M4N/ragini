@@ -17,15 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,12 +34,12 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ragini.mobile.BuildConfig
-import ragini.mobile.components.ErrorBox
 import ragini.mobile.components.GhostButton
 import ragini.mobile.components.PrimaryButton
-import ragini.mobile.theme.RaginiColors
+import ragini.mobile.components.RevealError
+import ragini.mobile.components.Sheet
+import ragini.mobile.components.rememberLast
 import ragini.mobile.theme.RaginiText
-import ragini.mobile.theme.Radius
 import ragini.mobile.theme.Spacing
 
 private const val PDF_TYPE = "application/pdf"
@@ -79,13 +71,13 @@ internal suspend fun storePdf(
     }
 }
 
-/** What to do with a downloaded PDF. Shows nothing while [pdf] is null. */
+/** What to do with a downloaded PDF. Closed while [pdf] is null. */
 @Composable
 internal fun RecordPdfSheet(pdf: RecordPdf?, onClose: () -> Unit) {
-    if (pdf == null) return
+    val shown = rememberLast(pdf) ?: return
     // Taken outside the sheet: printing needs the activity itself.
     val context = LocalContext.current
-    var error by remember(pdf) { mutableStateOf<String?>(null) }
+    var error by remember(shown) { mutableStateOf<String?>(null) }
 
     fun attempt(action: () -> Unit) {
         error = try {
@@ -99,51 +91,37 @@ internal fun RecordPdfSheet(pdf: RecordPdf?, onClose: () -> Unit) {
         }
     }
 
-    RecordsSheet(title = pdf.title, onClose = onClose) {
+    RecordsSheet(visible = pdf != null, title = shown.title, onClose = onClose) {
         PrimaryButton(
             text = "View",
-            onClick = { attempt { viewPdf(context, pdf) } },
+            onClick = { attempt { viewPdf(context, shown) } },
             modifier = Modifier.fillMaxWidth(),
         )
         GhostButton(
             text = "Share",
-            onClick = { attempt { sharePdf(context, pdf) } },
+            onClick = { attempt { sharePdf(context, shown) } },
             modifier = Modifier.fillMaxWidth(),
         )
         GhostButton(
             text = "Print from this phone",
-            onClick = { attempt { printPdf(context, pdf) } },
+            onClick = { attempt { printPdf(context, shown) } },
             modifier = Modifier.fillMaxWidth(),
         )
-        error?.let { ErrorBox(it) }
+        RevealError(error)
     }
 }
 
 /** A sheet from the bottom with a heading, for a short list of choices. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RecordsSheet(
+    visible: Boolean,
     title: String,
     onClose: () -> Unit,
     subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = Radius.lg, topEnd = Radius.lg),
-        containerColor = RaginiColors.card,
-        contentColor = RaginiColors.paper,
-        scrimColor = RaginiColors.scrim,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = RaginiColors.border2) },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
+    Sheet(visible = visible, onClose = onClose) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             Text(text = title, style = RaginiText.h2)
             if (subtitle != null) Text(text = subtitle, style = RaginiText.dim)
             content()

@@ -129,6 +129,65 @@ class OfflineTest {
         assertEquals("https://x", status.authUrl)
     }
 
+    // ── What a phone keeps on disk ──────────────────────────────────────────
+
+    private val unpaid = listOf(
+        RecordSummary(
+            id = 41,
+            patientId = "RDC-77",
+            patientName = "Asha Rao",
+            date = "05/03/2026",
+            balance = 300.0,
+            phoneNumber = "9000000001",
+        ),
+        RecordSummary(id = 42, patientName = "Ravi", date = "05/03/2026", balance = 200.5),
+        RecordSummary(id = 43, patientName = "Mira", date = "04/03/2026", balance = 100.0),
+        // The date comes from the slip, so anything may end up in it.
+        RecordSummary(id = 44, patientName = "Mira", date = "Mira 4 March", balance = 50.0),
+    )
+
+    @Test
+    fun duesAreReducedToTotalsPerDay() {
+        assertEquals(
+            listOf(
+                DayDues("", 50.0, 1),
+                DayDues("2026-03-04", 100.0, 1),
+                DayDues("2026-03-05", 500.5, 2),
+            ),
+            duesByDay(unpaid),
+        )
+        assertEquals(emptyList<DayDues>(), duesByDay(emptyList()))
+    }
+
+    @Test
+    fun savedFiguresHoldNoPatientDetails() {
+        val saved = SavedFigures(
+            format = SavedFigures.FORMAT,
+            userId = 7,
+            stats = Stats(
+                totalRecords = 9,
+                revenueSeries = listOf(RevenuePoint("2026-03-05", 900.0, 3)),
+            ),
+            statsAt = 1_000,
+            dues = duesByDay(unpaid),
+            duesAt = 2_000,
+        )
+        val json = saved.toJson()
+        assertEquals(saved, SavedFigures.parse(json))
+        for (secret in listOf("Asha", "Ravi", "Mira", "RDC", "9000000001", "41")) {
+            assertFalse("$secret is in $json", json.contains(secret))
+        }
+    }
+
+    @Test
+    fun unreadableSavedFiguresAreIgnored() {
+        assertNull(SavedFigures.parse(""))
+        assertNull(SavedFigures.parse("not json"))
+        assertNull(SavedFigures.parse("""{"stats":{}}"""))
+        assertNull(SavedFigures.parse("""{"format":99,"user_id":7}"""))
+        assertNull(SavedFigures.parse("""{"format":1,"user_id":7,"dues":"oops"}"""))
+    }
+
     // ── Errors and addresses ────────────────────────────────────────────────
 
     @Test

@@ -17,9 +17,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ragini.mobile.components.BoneText
+import ragini.mobile.components.Loaded
+import ragini.mobile.components.RollingText
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
 import ragini.mobile.theme.Spacing
+
+private val AMOUNT = TextStyle(color = RaginiColors.paper, fontSize = 13.sp)
 
 /** White at [alpha], for everything faint in the charts. */
 internal fun white(alpha: Float): Color = RaginiColors.paper.copy(alpha = alpha)
@@ -39,9 +44,13 @@ internal fun CapsLabel(
     )
 }
 
-/** A coloured dot, what it stands for, and its amount at the right. */
+/**
+ * A coloured dot, what it stands for, and its amount at the right.
+ *
+ * @param amount null while it is not known.
+ */
 @Composable
-internal fun LegendRow(color: Color, label: String, amount: Number, note: String? = null) {
+internal fun LegendRow(color: Color, label: String, amount: Double?, note: String? = null) {
     Row(
         // Read out as one item.
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
@@ -53,11 +62,8 @@ internal fun LegendRow(color: Color, label: String, amount: Number, note: String
             Text(text = label, color = RaginiColors.paperDim, fontSize = 12.5.sp)
             if (note != null) Text(text = note, style = RaginiText.mute)
         }
-        Text(
-            text = rupeeSign(amount),
-            color = RaginiColors.paper,
-            fontSize = 13.sp,
-            style = TextStyle(fontFeatureSettings = "tnum"),
-        )
+        Loaded(amount, skeleton = { BoneText(56.dp, AMOUNT) }) {
+            RollingText(value = it, format = ::rupeeSign, style = AMOUNT)
+        }
     }
 }

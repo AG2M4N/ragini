@@ -1,6 +1,7 @@
 package ragini.mobile.ui.login
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,8 +18,11 @@ import ragini.mobile.components.ErrorBox
 import ragini.mobile.components.Field
 import ragini.mobile.components.GhostButton
 import ragini.mobile.components.Modal
+import ragini.mobile.components.Morph
 import ragini.mobile.components.PasswordInput
 import ragini.mobile.components.PrimaryButton
+import ragini.mobile.components.Reveal
+import ragini.mobile.components.RevealError
 import ragini.mobile.components.TextInput
 import ragini.mobile.currentApi
 import ragini.mobile.theme.RaginiColors
@@ -30,25 +34,39 @@ private const val MIN_PASSWORD = 8
 /** Sets a new password using the clinic's recovery password. */
 @Composable
 fun ForgotPasswordModal(visible: Boolean, initialUsername: String, onClose: () -> Unit) {
-    var done by remember(visible) { mutableStateOf(false) }
-    if (done) {
-        Modal(visible = visible, onClose = onClose, title = "✓ Password reset") {
-            Text(
-                text = "Your password has been reset. Please sign in with your new password.",
-                color = RaginiColors.paperDim,
-                fontSize = 13.sp,
-            )
-            PrimaryButton(text = "OK", onClick = onClose, modifier = Modifier.fillMaxWidth())
-        }
-    } else {
-        Modal(
-            visible = visible,
-            onClose = onClose,
-            title = "Reset your password",
-            subtitle = "Enter your username, the recovery password from your safe, " +
-                "and a new password.",
-        ) {
-            ForgotPasswordForm(initialUsername, onDone = { done = true }, onCancel = onClose)
+    var done by remember { mutableStateOf(false) }
+    Modal(
+        visible = visible,
+        onClose = onClose,
+        title = if (done) "✓ Password reset" else "Reset your password",
+        subtitle = if (done) {
+            null
+        } else {
+            "Enter your username, the recovery password from your safe, and a new password."
+        },
+    ) {
+        Morph(done) { finished ->
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                if (finished) {
+                    Text(
+                        text = "Your password has been reset. Please sign in with your new " +
+                            "password.",
+                        color = RaginiColors.paperDim,
+                        fontSize = 13.sp,
+                    )
+                    PrimaryButton(
+                        text = "OK",
+                        onClick = onClose,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    ForgotPasswordForm(
+                        initialUsername,
+                        onDone = { done = true },
+                        onCancel = onClose,
+                    )
+                }
+            }
         }
     }
 }
@@ -87,10 +105,10 @@ private fun ForgotPasswordForm(
     Field("Confirm new password") {
         PasswordInput(value = confirm, onValueChange = { confirm = it })
     }
-    if (newPassword.isNotEmpty() && newPassword != confirm) {
+    Reveal(newPassword.isNotEmpty() && newPassword != confirm) {
         ErrorBox("Passwords don't match.")
     }
-    reset.error?.let { ErrorBox(it) }
+    RevealError(reset.error)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),

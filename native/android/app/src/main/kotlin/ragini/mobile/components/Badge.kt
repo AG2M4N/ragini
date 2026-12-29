@@ -54,3 +54,14 @@ fun Badge(
         )
     }
 }
+
+/** How far a record's report is. Fades over when that changes. */
+@Composable
+fun ReportBadge(sent: Boolean, ready: Boolean, modifier: Modifier = Modifier) {
+    val state = when {
+        sent -> "Sent" to Tone.INFO
+        ready -> "Ready" to Tone.ACCENT
+        else -> "Pending" to Tone.NEUTRAL
+    }
+    Swap(state, modifier) { (text, tone) -> Badge(text = text, tone = tone, dot = true) }
+}

@@ -1,5 +1,6 @@
 package ragini.mobile.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -7,18 +8,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ragini.mobile.theme.RaginiColors
-import ragini.mobile.theme.RaginiText
+import ragini.mobile.theme.Motion
 import ragini.mobile.theme.Radius
+import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.Spacing
 
 /** What went wrong, with "Try again" when [onRetry] is given. */
@@ -51,19 +53,25 @@ fun NoticeBox(message: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Shown in place of content that is on its way. */
+/** That something was done, with a tick that springs into place. */
 @Composable
-fun LoadingRow(modifier: Modifier = Modifier, text: String = "Loading…") {
+fun SuccessNote(message: String, modifier: Modifier = Modifier) {
+    val tick = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { tick.animateTo(1f, Motion.bouncy) }
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = Spacing.lg),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(16.dp),
-            color = RaginiColors.accent,
-            strokeWidth = 2.dp,
+        LineIcon(
+            kind = LineIconKind.CHECK,
+            color = RaginiColors.good,
+            size = 16.dp,
+            modifier = Modifier.graphicsLayer {
+                scaleX = tick.value
+                scaleY = tick.value
+            },
         )
-        Text(text = text, style = RaginiText.dim)
+        Text(text = message, color = RaginiColors.good, fontSize = 12.sp)
     }
 }

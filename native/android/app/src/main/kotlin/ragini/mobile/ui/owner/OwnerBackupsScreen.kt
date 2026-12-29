@@ -18,15 +18,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.math.BigDecimal
 import ragini.core.BackupInfo
+import ragini.mobile.components.AnimatedRows
 import ragini.mobile.components.Badge
 import ragini.mobile.components.Card
 import ragini.mobile.components.ConfirmModal
 import ragini.mobile.components.DangerButton
-import ragini.mobile.components.ErrorBox
-import ragini.mobile.components.LoadingRow
 import ragini.mobile.components.PrimaryButton
+import ragini.mobile.components.Reveal
 import ragini.mobile.components.Screen
 import ragini.mobile.components.Tone
+import ragini.mobile.components.WhilePresent
+import ragini.mobile.components.entrance
 import ragini.mobile.currentApi
 import ragini.mobile.theme.RaginiText
 import ragini.mobile.theme.Spacing
@@ -69,30 +71,33 @@ private fun BackupsContent() {
             text = "Automatic daily backups + the ability to take one now or restore from " +
                 "any snapshot.",
             style = RaginiText.dim,
+            modifier = Modifier.entrance(1),
         )
-        if (snapshots.loading) LoadingRow()
-        snapshots.error?.let { ErrorBox(it, onRetry = snapshots::refresh) }
-        if (snapshots.value?.isEmpty() == true) {
-            Text(
-                text = "No backups yet. Tap \"Backup now\" to create the first one.",
-                style = RaginiText.dim,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(Spacing.xl),
-            )
-        }
-        snapshots.value?.forEach { snapshot ->
-            SnapshotCard(
-                snapshot = snapshot,
-                canRestore = !restore.busy,
-                restoring = restore.busy && restoring == snapshot.timestamp,
-                onRestore = { confirming = snapshot },
-            )
+        LoadedList(snapshots) { list ->
+            Column {
+                Reveal(list.isEmpty()) {
+                    Text(
+                        text = "No backups yet. Tap \"Backup now\" to create the first one.",
+                        style = RaginiText.dim,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(Spacing.xl),
+                    )
+                }
+                AnimatedRows(list, keyOf = { it.timestamp }, spacing = Spacing.md) { _, snapshot ->
+                    SnapshotCard(
+                        snapshot = snapshot,
+                        canRestore = !restore.busy,
+                        restoring = restore.busy && restoring == snapshot.timestamp,
+                        onRestore = { confirming = snapshot },
+                    )
+                }
+            }
         }
     }
 
-    confirming?.let { snapshot ->
+    WhilePresent(confirming) { snapshot, visible ->
         ConfirmModal(
-            visible = true,
+            visible = visible,
             title = "Restore from this snapshot?",
             message = "${snapshot.label}\n\n" +
                 "The current database will be saved as a pre-restore safety snapshot first." +

@@ -1,28 +1,30 @@
 package ragini.mobile.ui.owner
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import java.util.Locale
-import kotlinx.coroutines.delay
 import ragini.core.UserRole
 import ragini.core.parseTimestamp
 import ragini.mobile.components.Badge
+import ragini.mobile.components.CardSkeletons
 import ragini.mobile.components.GhostButton
+import ragini.mobile.components.Loaded
 import ragini.mobile.components.Modal
 import ragini.mobile.components.PrimaryButton
+import ragini.mobile.components.RevealError
 import ragini.mobile.components.Screen
+import ragini.mobile.components.Swap
 import ragini.mobile.components.Tone
+import ragini.mobile.components.WhilePresent
+import ragini.mobile.components.entrance
 import ragini.mobile.currentUser
 import ragini.mobile.theme.RaginiColors
 import ragini.mobile.theme.RaginiText
@@ -32,7 +34,6 @@ import ragini.mobile.ui.common.LoadState
 // Small pieces shared by the owner screens and the Account tab.
 
 private const val ONLINE_FOR_MS = 5 * 60 * 1000L
-private const val CLOCK_TICK_MS = 15_000L
 
 /** Shows [content], and so loads its data, only for owners. */
 @Composable
@@ -48,10 +49,25 @@ internal fun OwnerOnly(content: @Composable () -> Unit) {
 /** A message with an OK button. Shows nothing while [message] is null. */
 @Composable
 internal fun NoticeModal(title: String, message: String?, onClose: () -> Unit) {
-    if (message == null) return
-    Modal(visible = true, onClose = onClose, title = title) {
-        Text(text = message, color = RaginiColors.paperDim, fontSize = 13.sp)
-        PrimaryButton(text = "OK", onClick = onClose, modifier = Modifier.fillMaxWidth())
+    WhilePresent(message) { text, visible ->
+        Modal(visible = visible, onClose = onClose, title = title) {
+            Text(text = text, color = RaginiColors.paperDim, fontSize = 13.sp)
+            PrimaryButton(text = "OK", onClick = onClose, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/**
+ * What a list screen shows below its header: the error, if there is one to show,
+ * and the list, or grey shapes until it is known.
+ */
+@Composable
+internal fun <T : Any> LoadedList(load: LoadState<T>, content: @Composable (T) -> Unit) {
+    Column(Modifier.entrance(2)) {
+        RevealError(load.error, Modifier.padding(bottom = Spacing.md), onRetry = load::refresh)
+        if (load.value != null || load.loading) {
+            Loaded(load.value, skeleton = { CardSkeletons() }, content = content)
+        }
     }
 }
 
@@ -65,22 +81,6 @@ internal fun <T : Any> LoadState<T>.crumb(describe: (T) -> String): String {
     }
 }
 
-/**
- * The current time, updated regularly, so that "Online" and "5m ago" do not
- * go stale while a reload keeps returning the same data.
- */
-@Composable
-internal fun rememberNow(): Long {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(CLOCK_TICK_MS)
-        }
-    }
-    return now
-}
-
 /** An agent PC counts as online for five minutes after it was last seen. */
 internal fun isOnline(lastSeen: String?, now: Long): Boolean {
     val seen = lastSeen?.let { parseTimestamp(it) } ?: return false
@@ -89,10 +89,12 @@ internal fun isOnline(lastSeen: String?, now: Long): Boolean {
 
 @Composable
 internal fun OnlineBadge(online: Boolean) {
-    if (online) {
-        Badge(text = "Online", tone = Tone.GOOD, dot = true)
-    } else {
-        Badge(text = "Offline")
+    Swap(online) { on ->
+        if (on) {
+            Badge(text = "Online", tone = Tone.GOOD, dot = true)
+        } else {
+            Badge(text = "Offline")
+        }
     }
 }
 

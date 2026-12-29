@@ -21,6 +21,7 @@ fun Throwable.userMessage(): String = when (this) {
         } else {
             message
         }
+    is NotConnectedException -> message.orEmpty()
     is IOException -> "Could not reach the clinic server. Check the connection and try again."
     else -> message?.takeIf { it.isNotBlank() } ?: toString()
 }

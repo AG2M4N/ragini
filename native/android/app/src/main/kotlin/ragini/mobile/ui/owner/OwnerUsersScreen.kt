@@ -1,5 +1,7 @@
 package ragini.mobile.ui.owner
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,21 +28,25 @@ import ragini.core.User
 import ragini.core.UserRole
 import ragini.core.UserUpdate
 import ragini.mobile.LocalAppState
+import ragini.mobile.components.AnimatedRows
 import ragini.mobile.components.Badge
 import ragini.mobile.components.Card
 import ragini.mobile.components.Chip
-import ragini.mobile.components.ErrorBox
 import ragini.mobile.components.Field
 import ragini.mobile.components.GhostButton
-import ragini.mobile.components.LoadingRow
 import ragini.mobile.components.Modal
 import ragini.mobile.components.PasswordInput
 import ragini.mobile.components.PrimaryButton
+import ragini.mobile.components.RevealError
 import ragini.mobile.components.Screen
 import ragini.mobile.components.TextInput
 import ragini.mobile.components.Tone
+import ragini.mobile.components.WhileOpen
+import ragini.mobile.components.WhilePresent
+import ragini.mobile.components.pressEffect
 import ragini.mobile.currentApi
 import ragini.mobile.currentUser
+import ragini.mobile.theme.Motion
 import ragini.mobile.theme.RaginiText
 import ragini.mobile.theme.Spacing
 import ragini.mobile.ui.common.rememberAction
@@ -64,13 +70,16 @@ private fun UsersContent() {
         onRefresh = users::refresh,
         rightAccessory = { PrimaryButton(text = "+ New", onClick = { showNew = true }) },
     ) {
-        if (users.loading) LoadingRow()
-        users.error?.let { ErrorBox(it, onRetry = users::refresh) }
-        users.value?.forEach { user -> UserCard(user, onEdit = { editing = user }) }
+        LoadedList(users) { list ->
+            AnimatedRows(list, keyOf = { it.id }, spacing = Spacing.md) { _, user ->
+                UserCard(user, onEdit = { editing = user })
+            }
+        }
     }
 
-    if (showNew) {
+    WhileOpen(showNew) { visible ->
         NewUserModal(
+            visible = visible,
             onClose = { showNew = false },
             onCreated = {
                 showNew = false
@@ -78,8 +87,9 @@ private fun UsersContent() {
             },
         )
     }
-    editing?.let { user ->
+    WhilePresent(editing) { user, visible ->
         EditUserModal(
+            visible = visible,
             user = user,
             onClose = { editing = null },
             onSaved = {
@@ -128,7 +138,7 @@ private fun UserCard(user: User, onEdit: () -> Unit) {
 }
 
 @Composable
-private fun NewUserModal(onClose: () -> Unit, onCreated: () -> Unit) {
+private fun NewUserModal(visible: Boolean, onClose: () -> Unit, onCreated: () -> Unit) {
     val api = currentApi()
     val create = rememberAction()
     var username by remember { mutableStateOf("") }
@@ -137,7 +147,7 @@ private fun NewUserModal(onClose: () -> Unit, onCreated: () -> Unit) {
     var role by remember { mutableStateOf(UserRole.STAFF) }
 
     // Closing would cancel the request with its outcome unknown.
-    Modal(visible = true, onClose = { if (!create.busy) onClose() }, title = "New user") {
+    Modal(visible, onClose = { if (!create.busy) onClose() }, title = "New user") {
         Field("Username") {
             TextInput(
                 value = username,
@@ -153,7 +163,7 @@ private fun NewUserModal(onClose: () -> Unit, onCreated: () -> Unit) {
             PasswordInput(value = password, onValueChange = { password = it })
         }
         RoleField(role, onSelect = { role = it })
-        create.error?.let { ErrorBox(it) }
+        RevealError(create.error)
         ModalButtons(
             confirmText = "Create",
             enabled = username.isNotEmpty() && password.length >= MIN_PASSWORD,
@@ -176,7 +186,12 @@ private fun NewUserModal(onClose: () -> Unit, onCreated: () -> Unit) {
  * those of the web app's Users page.
  */
 @Composable
-private fun EditUserModal(user: User, onClose: () -> Unit, onSaved: () -> Unit) {
+private fun EditUserModal(
+    visible: Boolean,
+    user: User,
+    onClose: () -> Unit,
+    onSaved: () -> Unit,
+) {
     val api = currentApi()
     val session = LocalAppState.current.session
     val isSelf = currentUser()?.id == user.id
@@ -185,9 +200,10 @@ private fun EditUserModal(user: User, onClose: () -> Unit, onSaved: () -> Unit) 
     var role by remember { mutableStateOf(user.role) }
     var active by remember { mutableStateOf(user.active) }
     var newPassword by remember { mutableStateOf("") }
+    val toggle = remember { MutableInteractionSource() }
 
     Modal(
-        visible = true,
+        visible = visible,
         onClose = { if (!save.busy) onClose() },
         title = "Edit user — ${user.username}",
     ) {
@@ -196,7 +212,14 @@ private fun EditUserModal(user: User, onClose: () -> Unit, onSaved: () -> Unit) 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .toggleable(value = active, role = Role.Switch, onValueChange = { active = it }),
+                .pressEffect(toggle, Motion.PRESSED_ROW_SCALE)
+                .toggleable(
+                    value = active,
+                    interactionSource = toggle,
+                    indication = LocalIndication.current,
+                    role = Role.Switch,
+                    onValueChange = { active = it },
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(text = "Active", style = RaginiText.body, modifier = Modifier.weight(1f))
@@ -209,7 +232,7 @@ private fun EditUserModal(user: User, onClose: () -> Unit, onSaved: () -> Unit) 
                 placeholder = "New password (min $MIN_PASSWORD chars)",
             )
         }
-        save.error?.let { ErrorBox(it) }
+        RevealError(save.error)
         ModalButtons(
             confirmText = "Save",
             enabled = newPassword.isEmpty() || newPassword.length >= MIN_PASSWORD,
