@@ -66,6 +66,7 @@ import requests
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
@@ -311,6 +312,25 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# How long an idle connection stays open (uvicorn's default is 5 s). The phone apps
+# refresh every few seconds; reconnecting each time costs an extra round trip.
+KEEP_ALIVE_SECONDS = 75
+
+
+class _GZipExceptPdfs(GZipMiddleware):
+    """Record lists shrink to a fraction of their size, which is what makes the
+    phone apps usable over a slow Tailscale relay. PDFs are already compressed."""
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].endswith(("/report", "/bill.pdf")):
+            await self.app(scope, receive, send)
+        else:
+            await super().__call__(scope, receive, send)
+
+
+app.add_middleware(_GZipExceptPdfs, minimum_size=1000, compresslevel=5)
 
 
 # ── Pydantic models ───────────────────────────────────────────────────────────
@@ -1927,4 +1947,5 @@ if __name__ == "__main__":
         host=cfg["server_host"],
         port=int(cfg["server_port"]),
         reload=use_reload,
+        timeout_keep_alive=KEEP_ALIVE_SECONDS,
     )

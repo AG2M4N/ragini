@@ -66,7 +66,9 @@ def run_gui(app, cfg: dict) -> None:
     url  = f"http://{'<this-pc-ip>' if host == '0.0.0.0' else host}:{port}"
 
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port,
-                                           log_config=None))
+                                           log_config=None,
+                                           # Same as KEEP_ALIVE_SECONDS in server.py.
+                                           timeout_keep_alive=75))
     server_thread = threading.Thread(target=server.run, daemon=True)
     server_thread.start()
 

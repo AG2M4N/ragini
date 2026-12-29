@@ -29,12 +29,15 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"tailscale.com/client/local"
@@ -261,7 +264,11 @@ func newProxy(s *tsnet.Server, target *url.URL) (*proxy, error) {
 			defer cancel()
 			return s.Dial(ctx, network, addr)
 		},
-		MaxIdleConns:          8,
+		MaxIdleConns: 8,
+		// All requests go to one server; Go keeps only 2 idle connections per
+		// host by default, so a screen's third request would always reconnect.
+		MaxIdleConnsPerHost: 8,
+		// A little less than the server's own limit (75 s).
 		IdleConnTimeout:       60 * time.Second,
 		TLSHandshakeTimeout:   15 * time.Second,
 		ExpectContinueTimeout: time.Second,
@@ -288,13 +295,64 @@ func newProxy(s *tsnet.Server, target *url.URL) (*proxy, error) {
 			http.NotFound(w, r)
 			return
 		}
-		strip.ServeHTTP(w, r)
+		timed(strip, prefix).ServeHTTP(w, r)
 	})
 	if err := p.listen(0); err != nil {
 		return nil, err
 	}
 	return p, nil
 }
+
+// timed logs how long each request took and why: whether it had to open a new
+// connection, when the server's reply began, and when it was complete. The log
+// must not hold patient details, so the query (names, phone numbers) is left
+// out and record numbers are masked.
+func timed(next http.Handler, prefix string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		// Milliseconds. Atomic: a cancelled request can still be reporting.
+		var conn, first atomic.Int64
+		var reused atomic.Bool
+		trace := &httptrace.ClientTrace{
+			GotConn: func(i httptrace.GotConnInfo) {
+				conn.Store(time.Since(start).Milliseconds())
+				reused.Store(i.Reused)
+			},
+			GotFirstResponseByte: func() { first.Store(time.Since(start).Milliseconds()) },
+		}
+		c := &countingWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(c, r.WithContext(httptrace.WithClientTrace(r.Context(), trace)))
+		how := "new connection"
+		if reused.Load() {
+			how = "reused connection"
+		}
+		logs.logf("tailnet: %s %s %d, %d bytes: %s after %d ms, reply after %d ms, done after %d ms",
+			r.Method, digits.ReplaceAllString(strings.TrimPrefix(r.URL.Path, prefix), "#"),
+			c.status, c.bytes, how, conn.Load(), first.Load(), time.Since(start).Milliseconds())
+	})
+}
+
+var digits = regexp.MustCompile(`[0-9]+`)
+
+type countingWriter struct {
+	http.ResponseWriter
+	status int
+	bytes  int64
+}
+
+func (c *countingWriter) WriteHeader(status int) {
+	c.status = status
+	c.ResponseWriter.WriteHeader(status)
+}
+
+func (c *countingWriter) Write(b []byte) (int, error) {
+	n, err := c.ResponseWriter.Write(b)
+	c.bytes += int64(n)
+	return n, err
+}
+
+// Unwrap lets the reverse proxy reach Flush on the real writer.
+func (c *countingWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
 func (p *proxy) baseURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d/%s", p.port, p.token)
